@@ -1,0 +1,16 @@
+diff --git a/src/external/sqlite3/sqlite3.c b/src/external/sqlite3/sqlite3.c
+index 89faea5b2..4f61861b5 100644
+--- a/src/external/sqlite3/sqlite3.c
++++ b/src/external/sqlite3/sqlite3.c
+@@ -38127,9 +38127,11 @@ static int unixFileControl(sqlite3_file *id, int op, void *pArg){
+     }
+ #endif /* SQLITE_ENABLE_LOCKING_STYLE && defined(__APPLE__) */
+ 
++#ifndef SQLITE_OMIT_WAL
+     case SQLITE_FCNTL_EXTERNAL_READER: {
+       return unixFcntlExternalReader((unixFile*)id, (int*)pArg);
+     }
++#endif
+   }
+   return SQLITE_NOTFOUND;
+ }

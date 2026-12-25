@@ -1,0 +1,113 @@
+diff --git a/externals/oaknut/include/oaknut/code_block.hpp b/externals/oaknut/include/oaknut/code_block.hpp
+index bfa87d9..d6ddaf1 100644
+--- a/externals/oaknut/include/oaknut/code_block.hpp
++++ b/externals/oaknut/include/oaknut/code_block.hpp
+@@ -8,7 +8,10 @@
+ #include <cstdint>
+ #include <new>
+ 
+-#if defined(_WIN32)
++#if defined(__SWITCH__)
++#    include <switch.h>
++#    undef BIT
++#elif defined(_WIN32)
+ #    define NOMINMAX
+ #    include <windows.h>
+ #elif defined(__APPLE__)
+@@ -28,7 +31,14 @@ public:
+     explicit CodeBlock(std::size_t size)
+         : m_size(size)
+     {
+-#if defined(_WIN32)
++#if defined(__SWITCH__)
++        if (R_FAILED(jitCreate(&m_jit, size))) throw std::bad_alloc{};
++        if (m_jit.type != JitType_CodeMemory) {
++            jitClose(&m_jit);
++            throw std::bad_alloc{};
++        }
++        m_memory = static_cast<std::uint32_t*>(jitGetRxAddr(&m_jit));
++#elif defined(_WIN32)
+         m_memory = (std::uint32_t*)VirtualAlloc(nullptr, size, MEM_COMMIT, PAGE_EXECUTE_READWRITE);
+ #elif defined(__APPLE__)
+ #    if TARGET_OS_IPHONE
+@@ -53,7 +63,9 @@ public:
+         if (m_memory == nullptr)
+             return;
+ 
+-#if defined(_WIN32)
++#if defined(__SWITCH__)
++        jitClose(&m_jit);
++#elif defined(_WIN32)
+         VirtualFree((void*)m_memory, 0, MEM_RELEASE);
+ #else
+         munmap(m_memory, m_size);
+@@ -70,6 +82,14 @@ public:
+         return m_memory;
+     }
+ 
++    std::uint32_t* wptr() const {
++#if defined(__SWITCH__)
++        return static_cast<std::uint32_t*>(m_jit.rw_addr);
++#else
++        return m_memory;
++#endif
++    }
++
+     void protect()
+     {
+ #if defined(__APPLE__) && !TARGET_OS_IPHONE
+@@ -90,7 +110,12 @@ public:
+ 
+     void invalidate(std::uint32_t* mem, std::size_t size)
+     {
+-#if defined(__APPLE__)
++#if defined(__SWITCH__)
++        const auto offset = reinterpret_cast<std::uintptr_t>(mem) - reinterpret_cast<std::uintptr_t>(m_memory);
++        if (offset > m_size || size > m_size - offset) return;
++        armDCacheFlush(reinterpret_cast<unsigned char*>(wptr()) + offset, size);
++        armICacheInvalidate(mem, size);
++#elif defined(__APPLE__)
+         sys_icache_invalidate(mem, size);
+ #elif defined(_WIN32)
+         FlushInstructionCache(GetCurrentProcess(), mem, size);
+@@ -136,6 +161,9 @@ public:
+     }
+ 
+ protected:
++#if defined(__SWITCH__)
++    Jit m_jit{};
++#endif
+     std::uint32_t* m_memory;
+     std::size_t m_size = 0;
+ };
+diff --git a/src/dynarmic/backend/arm64/address_space.cpp b/src/dynarmic/backend/arm64/address_space.cpp
+index 75d48bf..f829139 100644
+--- a/src/dynarmic/backend/arm64/address_space.cpp
++++ b/src/dynarmic/backend/arm64/address_space.cpp
+@@ -18,7 +18,7 @@ namespace Dynarmic::Backend::Arm64 {
+ AddressSpace::AddressSpace(size_t code_cache_size)
+         : code_cache_size(code_cache_size)
+         , mem(code_cache_size)
+-        , code(mem.ptr(), mem.ptr())
++        , code(mem.wptr(), mem.ptr())
+         , fastmem_manager(exception_handler) {
+     ASSERT_MSG(code_cache_size <= 128 * 1024 * 1024, "code_cache_size > 128 MiB not currently supported");
+ 
+@@ -125,7 +125,7 @@ void AddressSpace::Link(EmittedBlockInfo& block_info) {
+     using namespace oaknut::util;
+ 
+     for (auto [ptr_offset, target] : block_info.relocations) {
+-        CodeGenerator c{mem.ptr(), mem.ptr()};
++        CodeGenerator c{mem.wptr(), mem.ptr()};
+         c.set_xptr(reinterpret_cast<u32*>(block_info.entry_point + ptr_offset));
+ 
+         switch (target) {
+@@ -268,7 +268,7 @@ void AddressSpace::LinkBlockLinks(const CodePtr entry_point, const CodePtr targe
+     using namespace oaknut::util;
+ 
+     for (auto [ptr_offset, type] : block_relocations_list) {
+-        CodeGenerator c{mem.ptr(), mem.ptr()};
++        CodeGenerator c{mem.wptr(), mem.ptr()};
+         c.set_xptr(reinterpret_cast<u32*>(entry_point + ptr_offset));
+ 
+         switch (type) {

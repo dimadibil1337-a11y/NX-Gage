@@ -1,0 +1,1253 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index f34e54f..5c1e489 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -13,6 +13,23 @@ else()
+     set(EKA2L1_IOS OFF)
+ endif()
+ 
++if(CMAKE_SYSTEM_NAME STREQUAL "NintendoSwitch")
++    set(EKA2L1_SWITCH ON)
++    add_compile_definitions(__SWITCH__ _GNU_SOURCE _DEFAULT_SOURCE)
++    set(FMT_OS OFF CACHE BOOL "No POSIX fmt file API" FORCE)
++    set(EKA2L1_BUILD_TOOLS OFF CACHE BOOL "" FORCE)
++    set(EKA2L1_BUILD_TESTS OFF CACHE BOOL "" FORCE)
++    set(EKA2L1_SCRIPTING_LUA OFF CACHE BOOL "" FORCE)
++    set(EKA2L1_ENABLE_QT_CAMERA OFF CACHE BOOL "" FORCE)
++    set(EKA2L1_BUILD_VULKAN_BACKEND OFF CACHE BOOL "" FORCE)
++    set(EKA2L1_USE_SYSTEM_FFMPEG ON CACHE BOOL "" FORCE)
++    set(DYNARMIC_USE_BUNDLED_EXTERNALS ON CACHE BOOL "" FORCE)
++    set(DYNARMIC_FRONTENDS A32 CACHE STRING "" FORCE)
++    set(DYNARMIC_WARNINGS_AS_ERRORS OFF CACHE BOOL "" FORCE)
++    find_package(PkgConfig REQUIRED)
++    pkg_check_modules(NXGL REQUIRED IMPORTED_TARGET egl)
++endif()
++
+ set(EKA2L1_IOS_DEPLOYMENT_TARGET "16.0" CACHE STRING "Minimum iOS version to target")
+ 
+ option(EKA2L1_BUILD_TOOLS "Build EKA2L1's tool" ON)
+diff --git a/src/emu/CMakeLists.txt b/src/emu/CMakeLists.txt
+index c3f74a0..ba90129 100644
+--- a/src/emu/CMakeLists.txt
++++ b/src/emu/CMakeLists.txt
+@@ -36,7 +36,9 @@ endif ()
+ 
+ add_subdirectory(bridge)
+ add_subdirectory(common)
+-add_subdirectory(control)
++if(NOT EKA2L1_SWITCH)
++    add_subdirectory(control)
++endif()
+ add_subdirectory(config)
+ add_subdirectory(cpu)
+ add_subdirectory(disasm)
+@@ -59,6 +61,8 @@ if (ANDROID)
+     add_subdirectory(android/app/src/main/cpp)
+ elseif (EKA2L1_IOS)
+     add_subdirectory(ios)
++elseif(EKA2L1_SWITCH)
++    add_subdirectory(switch)
+ else()
+     add_subdirectory(qt)
+ endif()
+diff --git a/src/emu/common/CMakeLists.txt b/src/emu/common/CMakeLists.txt
+index 0adfc22..5f2a40b 100644
+--- a/src/emu/common/CMakeLists.txt
++++ b/src/emu/common/CMakeLists.txt
+@@ -1,8 +1,14 @@
++if (CMAKE_SYSTEM_NAME STREQUAL "NintendoSwitch")
++    set(EKA2L1_VIRTUALMEM_SOURCE src/virtualmem_switch.cpp)
++else()
++    set(EKA2L1_VIRTUALMEM_SOURCE src/virtualmem.cpp)
++endif()
++
+ if (WIN32)
+     set(CUSTOM_COMMON_SOURCE
+             src/watcher_win32.h
+             src/watcher_win32.cpp)
+-elseif (UNIX AND NOT APPLE)
++elseif (UNIX AND NOT APPLE AND NOT EKA2L1_SWITCH)
+     set(CUSTOM_COMMON_SOURCE
+             src/watcher_unix.h
+             src/watcher_unix.cpp)
+@@ -102,7 +108,7 @@ add_library(common
+         src/url.cpp
+         src/upnp.cpp
+         src/region.cpp
+-        src/virtualmem.cpp
++        ${EKA2L1_VIRTUALMEM_SOURCE}
+         src/watcher.cpp
+         src/wildcard.cpp
+         ${CUSTOM_COMMON_SOURCE}
+diff --git a/src/emu/common/include/common/platform.h b/src/emu/common/include/common/platform.h
+index 3f56977..6b60e17 100644
+--- a/src/emu/common/include/common/platform.h
++++ b/src/emu/common/include/common/platform.h
+@@ -82,7 +82,9 @@
+ #endif
+ #endif
+ 
+-#ifdef __unix__
++#ifdef __SWITCH__
++#define EKA2L1_PLATFORM_SWITCH 1
++#elif defined(__unix__)
+ #define EKA2L1_PLATFORM_UNIX 1
+ #endif
+ 
+@@ -114,6 +116,6 @@
+ #endif
+ #endif
+ 
+-#if EKA2L1_PLATFORM(ANDROID) || EKA2L1_PLATFORM(UNIX) || EKA2L1_PLATFORM(MACOS) || EKA2L1_PLATFORM(IOS)
++#if EKA2L1_PLATFORM(ANDROID) || EKA2L1_PLATFORM(UNIX) || EKA2L1_PLATFORM(MACOS) || EKA2L1_PLATFORM(IOS) || EKA2L1_PLATFORM(SWITCH)
+ #define EKA2L1_PLATFORM_POSIX 1
+ #endif
+\ No newline at end of file
+diff --git a/src/emu/common/src/fileutils.cpp b/src/emu/common/src/fileutils.cpp
+index c817564..879aa2a 100644
+--- a/src/emu/common/src/fileutils.cpp
++++ b/src/emu/common/src/fileutils.cpp
+@@ -36,12 +36,12 @@
+ 
+ #if EKA2L1_PLATFORM(WIN32)
+ #include <Windows.h>
+-#elif EKA2L1_PLATFORM(UNIX) || EKA2L1_PLATFORM(DARWIN)
++#elif EKA2L1_PLATFORM(UNIX) || EKA2L1_PLATFORM(DARWIN) || EKA2L1_PLATFORM(SWITCH)
+ #include <sys/stat.h>
+ #include <unistd.h>
+ #endif
+ 
+-#if EKA2L1_PLATFORM(DARWIN)
++#if EKA2L1_PLATFORM(DARWIN) || EKA2L1_PLATFORM(SWITCH)
+ // Apple's off_t has always been 64-bit, so their SDKs never declared the
+ // separate stat64 type the other POSIX targets use, and SDK 26 stopped
+ // providing it entirely. Alias it so the shared POSIX path below still builds.
+diff --git a/src/emu/common/src/path.cpp b/src/emu/common/src/path.cpp
+index 99141b4..d7e370c 100644
+--- a/src/emu/common/src/path.cpp
++++ b/src/emu/common/src/path.cpp
+@@ -177,10 +177,19 @@ namespace eka2l1 {
+         return generic_string{};
+     }
+ 
++    template<typename T>
++    size_t nx_root_prefix(const std::basic_string<T>& path,bool symbian_use) {
++#if EKA2L1_PLATFORM(SWITCH)
++        if(!symbian_use){ auto colon=path.find(static_cast<T>(':')); if(colon!=path.npos && colon>1 && colon+1<path.size() && is_separator(path[colon+1])) return colon+1; }
++#endif
++        return 0;
++    }
++
+     template <typename T>
+     std::basic_string<T> root_name_impl(std::basic_string<T> path, bool symbian_use,
+         std::function<T(bool)> separator_func) {
+         using generic_string = decltype(path);
++        if (const auto prefix=nx_root_prefix(path,symbian_use)) return path.substr(0,prefix);
+ 
+         bool has_drive = (path.length() >= 2) && (path[1] == ':');
+         bool has_net = (path.length() >= 2) && is_separator(path[0]) && (path[0] == path[1]) && !symbian_use;
+@@ -204,6 +213,7 @@ namespace eka2l1 {
+     std::basic_string<T> root_dir_impl(std::basic_string<T> path, bool symbian_use,
+         std::function<T(bool)> separator_func) {
+         using generic_string = decltype(path);
++        if(const auto prefix=nx_root_prefix(path,symbian_use)) return path.substr(prefix,1);
+ 
+         bool has_drive = (path.length() >= 2) && (path[1] == ':');
+         bool has_net = (path.length() >= 2) && is_separator(path[0]) && (path[0] == path[1]) && !symbian_use;
+@@ -231,6 +241,8 @@ namespace eka2l1 {
+     std::basic_string<T> root_path_impl(std::basic_string<T> path, bool symbian_use,
+         std::function<T(bool)> separator_func) {
+         using generic_string = decltype(path);
++        if(const auto prefix=nx_root_prefix(path,symbian_use)) return path.substr(0,prefix+1);
++        if(path.empty()) return {};
+ 
+         bool has_drive = (path.length() >= 2) && (path[1] == ':');
+         bool has_net = is_separator(path[0]) && (path[0] == path[1]);
+@@ -435,7 +447,7 @@ namespace eka2l1 {
+             return path;
+         }
+ 
+-        if ((path[0] == '/') || (path[0] == '\\') || ((path.length() >= 2) && (path[1] == ':'))) {
++        if (nx_root_prefix(path.utf8(),false) || (path[0] == '/') || (path[0] == '\\') || ((path.length() >= 2) && (path[1] == ':'))) {
+             return path;
+         }
+ 
+diff --git a/src/emu/common/src/thread.cpp b/src/emu/common/src/thread.cpp
+index b038707..1d45eb5 100644
+--- a/src/emu/common/src/thread.cpp
++++ b/src/emu/common/src/thread.cpp
+@@ -25,7 +25,11 @@
+ #include <pthread.h>
+ #endif
+ 
+-#if EKA2L1_PLATFORM(DARWIN)
++#if EKA2L1_PLATFORM(SWITCH)
++extern "C" {
++#include <switch/kernel/svc.h>
++}
++#elif EKA2L1_PLATFORM(DARWIN)
+ #include <pthread/qos.h>
+ #endif
+ 
+@@ -118,7 +122,9 @@ namespace eka2l1::common {
+     }
+ #else
+     void set_thread_name(const char *thread_name) {
+-#if EKA2L1_PLATFORM(DARWIN)
++#if EKA2L1_PLATFORM(SWITCH)
++        (void)thread_name;
++#elif EKA2L1_PLATFORM(DARWIN)
+         pthread_setname_np(thread_name);
+ #else
+         pthread_setname_np(pthread_self(), thread_name);
+@@ -126,7 +132,13 @@ namespace eka2l1::common {
+     }
+ 
+     void set_thread_priority(const thread_priority pri) {
+-#if EKA2L1_PLATFORM(DARWIN)
++#if EKA2L1_PLATFORM(SWITCH)
++        // Priority 0x2C is the ordinary libnx app thread priority; preserve
++        // responsiveness without monopolizing system services.
++        static constexpr int prio[] = {0x30,0x2c,0x29,0x27};
++        unsigned p=static_cast<unsigned>(pri);
++        if(p<4) svcSetThreadPriority(CUR_THREAD_HANDLE,prio[p]);
++#elif EKA2L1_PLATFORM(DARWIN)
+         // Darwin schedules by QoS class, and pthread_setschedparam() is not a
+         // weaker way of saying the same thing: per <pthread/qos.h>, a call to it
+         // "will unset the QOS class" and the thread is then "permanently
+diff --git a/src/emu/common/src/time.cpp b/src/emu/common/src/time.cpp
+index bf1a311..4057ffd 100644
+--- a/src/emu/common/src/time.cpp
++++ b/src/emu/common/src/time.cpp
+@@ -89,10 +89,15 @@ namespace eka2l1::common {
+             return { 0, false };
+         }
+ 
+-        return {
+-            static_cast<int>(local_time.tm_gmtoff),
+-            local_time.tm_isdst > 0
+-        };
++#if EKA2L1_PLATFORM(SWITCH)
++        std::tm utc{};
++        if (!gmtime_r(&timestamp,&utc)) return {0,false};
++        utc.tm_isdst=local_time.tm_isdst;
++        const auto utc_as_local=std::mktime(&utc);
++        return {utc_as_local==(std::time_t)-1?0:static_cast<int>(timestamp-utc_as_local),local_time.tm_isdst>0};
++#else
++        return {static_cast<int>(local_time.tm_gmtoff),local_time.tm_isdst>0};
++#endif
+ #endif
+     }
+ 
+@@ -158,9 +163,12 @@ namespace eka2l1::common {
+             return _tzname[local_time.tm_isdst > 0 ? 1 : 0];
+         }
+ #else
+-        if (localtime_r(&current_time, &local_time) && local_time.tm_zone) {
+-            return local_time.tm_zone;
+-        }
++#if EKA2L1_PLATFORM(SWITCH)
++        char zone[64]{};
++        if (localtime_r(&current_time,&local_time) && std::strftime(zone,sizeof(zone),"%Z",&local_time)) return zone;
++#else
++        if (localtime_r(&current_time, &local_time) && local_time.tm_zone) return local_time.tm_zone;
++#endif
+ #endif
+         return "UTC";
+     }
+diff --git a/src/emu/common/src/types.cpp b/src/emu/common/src/types.cpp
+index 014f004..d78b22e 100644
+--- a/src/emu/common/src/types.cpp
++++ b/src/emu/common/src/types.cpp
+@@ -31,6 +31,9 @@
+ #include <cwctype>
+ 
+ int translate_protection(prot cprot) {
++#if EKA2L1_PLATFORM(SWITCH)
++    return static_cast<int>(cprot); // guest permissions; Horizon mappings are handled separately
++#else
+     int tprot = 0;
+ 
+     // TODO: Remove horrible ifelse and replace with switchs :(
+@@ -90,6 +93,7 @@ int translate_protection(prot cprot) {
+ #endif
+ 
+     return tprot;
++#endif
+ }
+ 
+ char16_t drive_to_char16(const drive_number drv) {
+diff --git a/src/emu/common/src/upnp.cpp b/src/emu/common/src/upnp.cpp
+index d1ae835..a235c12 100644
+--- a/src/emu/common/src/upnp.cpp
++++ b/src/emu/common/src/upnp.cpp
+@@ -9,12 +9,28 @@
+ #include <array>
+ #include <cstdlib>
+ #include <cstring>
++#if defined(__SWITCH__)
++#include <miniupnpc/miniupnpc.h>
++#else
+ #include <miniupnpc.h>
++#endif
++#if defined(__SWITCH__)
++#include <miniupnpc/miniwget.h>
++#else
+ #include <miniwget.h>
++#endif
+ #include <string>
+ #include <thread>
++#if defined(__SWITCH__)
++#include <miniupnpc/upnpcommands.h>
++#else
+ #include <upnpcommands.h>
++#endif
++#if defined(__SWITCH__)
++#include <miniupnpc/upnperrors.h>
++#else
+ #include <upnperrors.h>
++#endif
+ #include <vector>
+ 
+ static UPNPUrls s_urls;
+diff --git a/src/emu/config/src/config.cpp b/src/emu/config/src/config.cpp
+index bcfc6d3..16ae103 100644
+--- a/src/emu/config/src/config.cpp
++++ b/src/emu/config/src/config.cpp
+@@ -33,6 +33,7 @@
+ #include <ws2tcpip.h>
+ #else
+ #include <arpa/inet.h>
++#include <sys/socket.h>
+ #endif
+ 
+ namespace eka2l1::config {
+diff --git a/src/emu/control/CMakeLists.txt b/src/emu/control/CMakeLists.txt
+index b54338f..e045020 100644
+--- a/src/emu/control/CMakeLists.txt
++++ b/src/emu/control/CMakeLists.txt
+@@ -27,7 +27,7 @@ target_include_directories(control_guest PUBLIC include PRIVATE "${CMAKE_CURRENT
+ target_link_libraries(control_guest PUBLIC control PRIVATE epoc epockern epocservs common)
+ set_target_properties(control_guest PROPERTIES POSITION_INDEPENDENT_CODE ON CXX_STANDARD 17)
+ 
+-if(NOT EKA2L1_IOS)
++if(NOT EKA2L1_IOS AND NOT EKA2L1_SWITCH)
+     add_library(control_native src/native.cpp)
+     target_include_directories(control_native PUBLIC include)
+     target_link_libraries(control_native PUBLIC control PRIVATE control_guest epoc epockern epocservs epocpkg drivers common zlibstatic)
+diff --git a/src/emu/cpu/src/arm_factory.cpp b/src/emu/cpu/src/arm_factory.cpp
+index 0d9dfafb0..60969bee3 100644
+--- a/src/emu/cpu/src/arm_factory.cpp
++++ b/src/emu/cpu/src/arm_factory.cpp
+@@ -42,6 +42,12 @@
+ #endif
+ 
+ #include <cpu/12l1r/exclusive_monitor.h>
++#if EKA2L1_PLATFORM(SWITCH)
++extern "C" {
++#include <switch/kernel/jit.h>
++#include <switch/result.h>
++}
++#endif
+ 
+ #if EKA2L1_PLATFORM(IOS) && EKA2L1_IOS_DYNARMIC
+ #include <libkern/OSCacheControl.h>
+@@ -79,7 +85,16 @@ namespace eka2l1::arm {
+ #endif
+ 
+     bool host_can_jit() {
+-#if EKA2L1_PLATFORM(IOS)
++#if EKA2L1_PLATFORM(SWITCH)
++        static const bool available = [] {
++            Jit j{};
++            if (R_FAILED(jitCreate(&j, 4096))) return false;
++            bool supported = j.type == JitType_CodeMemory;
++            jitClose(&j);
++            return supported;
++        }();
++        return available;
++#elif EKA2L1_PLATFORM(IOS)
+ #if EKA2L1_IOS_DYNARMIC
+         static const bool available = probe_ios_jit();
+         return available;
+@@ -100,7 +115,15 @@ namespace eka2l1::arm {
+         const char *reason = nullptr;
+         arm_emulator_type resolved = requested;
+ 
+-#if EKA2L1_PLATFORM(IOS)
++#if EKA2L1_PLATFORM(SWITCH)
++        if (requested == arm_emulator_type::r12l1 || requested == arm_emulator_type::unicorn) {
++            reason = "backend not available on Switch";
++            resolved = arm_emulator_type::dyncom;
++        } else if (requested == arm_emulator_type::dynarmic && !host_can_jit()) {
++            reason = "Switch CodeMemory unavailable; using interpreter";
++            resolved = arm_emulator_type::dyncom;
++        }
++#elif EKA2L1_PLATFORM(IOS)
+         if (requested == arm_emulator_type::r12l1 || requested == arm_emulator_type::unicorn) {
+             reason = "backend not available on iOS";
+             resolved = arm_emulator_type::dyncom;
+diff --git a/src/emu/drivers/CMakeLists.txt b/src/emu/drivers/CMakeLists.txt
+index e6fec52..813ff1a 100644
+--- a/src/emu/drivers/CMakeLists.txt
++++ b/src/emu/drivers/CMakeLists.txt
+@@ -20,7 +20,7 @@ if (EKA2L1_IOS)
+     set(DRIVERS_HWRM_IOS_SRC
+             include/drivers/hwrm/backend/vibration_ios.h
+             src/hwrm/backend/vibration_ios.mm)
+-else()
++elseif(NOT EKA2L1_SWITCH)
+     set(DRIVERS_CUBEB_SRC
+             include/drivers/audio/backend/cubeb/audio_cubeb.h
+             include/drivers/audio/backend/cubeb/stream_cubeb.h
+@@ -214,6 +214,9 @@ elseif(APPLE)
+         src/graphics/backend/context_agl.h
+         src/graphics/backend/context_agl.mm
+     )
++elseif(EKA2L1_SWITCH)
++    target_sources(drivers PRIVATE src/graphics/backend/context_egl.cpp src/graphics/backend/context_egl.h)
++    target_link_libraries(drivers PUBLIC PkgConfig::NXGL)
+ elseif(HAIKU)
+     target_sources(drivers PRIVATE
+         src/graphics/backend/context_bgl.cpp
+@@ -250,6 +253,10 @@ add_library(miniBAE_EMU STATIC ${MINIBAE_SHARED_SOURCES})
+ target_include_directories(miniBAE_EMU
+     PRIVATE include/drivers/audio/backend/minibae ${MINIBAE_INTERNAL_INCLUDE_DIRS})
+ target_link_libraries(miniBAE_EMU PRIVATE common)
++if(EKA2L1_SWITCH)
++    target_compile_definitions(miniBAE_EMU PRIVATE X_PLATFORM=X_LINUX)
++    set_source_files_properties(src/audio/backend/bae_platimpl.cpp src/audio/backend/minibae/player_minibae.cpp src/audio/player.cpp PROPERTIES COMPILE_DEFINITIONS "X_PLATFORM=X_LINUX")
++endif()
+ 
+ # miniBAE is old C that assigns integers to pointers and calls functions before
+ # declaring them. Clang 16 turned both into errors by default.
+@@ -264,6 +271,8 @@ if (APPLE)
+ elseif (WIN32)
+     target_sources(drivers PRIVATE src/network/tls_trust_windows.cpp)
+     target_link_libraries(drivers PRIVATE crypt32)
++elseif (EKA2L1_SWITCH)
++    target_sources(drivers PRIVATE src/network/tls_trust_switch.cpp)
+ elseif (ANDROID)
+     target_sources(drivers PRIVATE src/network/tls_trust_android.cpp)
+ else()
+@@ -293,6 +302,8 @@ if (EKA2L1_IOS)
+         "-framework CoreVideo"
+         "-framework CoreGraphics"
+         "-framework ImageIO")
++elseif(EKA2L1_SWITCH)
++    target_link_libraries(drivers PRIVATE glad)
+ else()
+     target_link_libraries(drivers PRIVATE cubeb glad)
+ endif()
+diff --git a/src/emu/drivers/src/audio/audio.cpp b/src/emu/drivers/src/audio/audio.cpp
+index 1c74bb8..e365eed 100644
+--- a/src/emu/drivers/src/audio/audio.cpp
++++ b/src/emu/drivers/src/audio/audio.cpp
+@@ -22,7 +22,9 @@
+ 
+ #include <common/platform.h>
+ 
+-#if EKA2L1_PLATFORM(IOS)
++#if EKA2L1_PLATFORM(SWITCH)
++#include "backend/audio_sdl_switch.h"
++#elif EKA2L1_PLATFORM(IOS)
+ #include <drivers/audio/backend/audiounit_ios/audio_audiounit_ios.h>
+ #else
+ #include <drivers/audio/backend/cubeb/audio_cubeb.h>
+@@ -145,7 +147,9 @@ namespace eka2l1::drivers {
+         const player_type preferred_midi_backend) {
+         switch (backend) {
+         case audio_driver_backend::cubeb: {
+-#if EKA2L1_PLATFORM(IOS)
++#if EKA2L1_PLATFORM(SWITCH)
++            return std::make_unique<switch_audio_driver>(initial_master_vol, preferred_midi_backend);
++#elif EKA2L1_PLATFORM(IOS)
+             // iOS has its own native AURemoteIO / AVAudioSession driver —
+             // cubeb on iOS would need invasive patches to the upstream
+             // CoreAudio HAL code path, see drivers/.../audiounit_ios/.
+diff --git a/src/emu/drivers/src/graphics/backend/context_egl.cpp b/src/emu/drivers/src/graphics/backend/context_egl.cpp
+index 2fd584b..97eee77 100644
+--- a/src/emu/drivers/src/graphics/backend/context_egl.cpp
++++ b/src/emu/drivers/src/graphics/backend/context_egl.cpp
+@@ -149,16 +149,22 @@ namespace eka2l1::drivers::graphics {
+         }
+ 
+         if (m_opengl_mode == mode::opengl_es) {
++            #if defined(__SWITCH__)
++            if (EGLint egl_num_configs{}; eglChooseConfig(egl_display, egl_attribs_es.data(), &egl_config, 1,
++#else
+             if (EGLint egl_num_configs{}; eglChooseConfig(egl_display, egl_fake_attribs_es.data(), &egl_config, 1,
++#endif
+                                 &egl_num_configs) != EGL_TRUE) {
+                 LOG_CRITICAL(DRIVER_GRAPHICS, "eglChooseConfig() failed");
+                 return;
+             }
++#if !defined(__SWITCH__)
+             if (egl_surface = eglCreatePbufferSurface(egl_display, egl_config, egl_pbuffer_attribs);
+                 egl_surface == EGL_NO_SURFACE) {
+                 LOG_CRITICAL(DRIVER_GRAPHICS, "eglCreatePbufferSurface() failed");
+                 return;
+             }
++#endif
+         } else {
+             if (EGLint egl_num_configs{}; eglChooseConfig(egl_display,
+                                                           (m_opengl_mode == mode::opengl_es) ? egl_attribs_es.data() : egl_attribs.data(), &egl_config, 1,
+@@ -172,10 +178,12 @@ namespace eka2l1::drivers::graphics {
+             return;
+         }
+ 
++#if !defined(__SWITCH__)
+         if (m_opengl_mode == mode::opengl_es && eglMakeCurrent(egl_display, egl_surface, egl_surface, egl_context) != EGL_TRUE) {
+             LOG_CRITICAL(DRIVER_GRAPHICS, "eglMakeCurrent() failed");
+             return;
+         }
++#endif
+     }
+ 
+     bool gl_context_egl::init_surface() {
+@@ -189,10 +197,12 @@ namespace eka2l1::drivers::graphics {
+         destroy_surface();
+         create_surface();
+ 
++#if !defined(__SWITCH__)
+         if (eglSurfaceAttrib(egl_display, egl_surface, EGL_SWAP_BEHAVIOR, EGL_BUFFER_DESTROYED) != EGL_TRUE) {
+             LOG_CRITICAL(DRIVER_GRAPHICS, "eglSurfaceAttrib() failed");
+             return false;
+         }
++#endif
+ 
+         if (eglMakeCurrent(egl_display, egl_surface, egl_surface, egl_context) != EGL_TRUE) {
+             LOG_CRITICAL(DRIVER_GRAPHICS, "eglMakeCurrent() failed");
+@@ -247,6 +257,10 @@ namespace eka2l1::drivers::graphics {
+         , wsi(wsi) {
+         m_opengl_mode = is_gles ? mode::opengl_es : mode::opengl;
+         init_gl();
++#if defined(__SWITCH__)
++        render_window = wsi.render_window;
++        if (render_window && egl_context != EGL_NO_CONTEXT) init_surface();
++#endif
+     }
+ 
+     gl_context_egl::~gl_context_egl() {
+diff --git a/src/emu/drivers/src/graphics/backend/ogl/graphics_ogl.cpp b/src/emu/drivers/src/graphics/backend/ogl/graphics_ogl.cpp
+index ecd1b01..4474388 100644
+--- a/src/emu/drivers/src/graphics/backend/ogl/graphics_ogl.cpp
++++ b/src/emu/drivers/src/graphics/backend/ogl/graphics_ogl.cpp
+@@ -23,6 +23,7 @@
+ #include <common/path.h>
+ #include <common/rgb.h>
+ #include <cstdlib>
++#include <stdexcept>
+ #include <cstring>
+ #include <fstream>
+ #include <sstream>
+@@ -38,7 +39,7 @@
+ #include <glad/glad.h>
+ #endif
+ 
+-#if EKA2L1_PLATFORM(ANDROID)
++#if EKA2L1_PLATFORM(ANDROID) || EKA2L1_PLATFORM(SWITCH)
+ #include <EGL/egl.h>
+ #endif
+ 
+@@ -57,15 +58,23 @@ namespace eka2l1::drivers {
+     void init_gl_graphics_library(graphics::gl_context::mode api) {
+         switch (api) {
+             case graphics::gl_context::mode::opengl: {
++#if EKA2L1_PLATFORM(SWITCH)
++                gladLoadGLLoader(reinterpret_cast<GLADloadproc>(eglGetProcAddress));
++#else
+                 gladLoadGL();
++#endif
+                 break;
+             }
+ 
+             case graphics::gl_context::mode::opengl_es: {
+-#if EKA2L1_PLATFORM(ANDROID)
++#if EKA2L1_PLATFORM(ANDROID) || EKA2L1_PLATFORM(SWITCH)
+                 if (!gladLoadGLES2Loader((GLADloadproc) eglGetProcAddress)) {
+                     LOG_CRITICAL(DRIVER_GRAPHICS, "gladLoadGLES2Loader() failed");
++#if EKA2L1_PLATFORM(SWITCH)
++                    throw std::runtime_error("Switch OpenGL ES loader failed");
++#else
+                     return;
++#endif
+                 }
+ #endif
+ 
+@@ -2106,6 +2115,9 @@ namespace eka2l1::drivers {
+ 
+             delete[] list->base_;
+         }
++#if EKA2L1_PLATFORM(SWITCH)
++        context_->clear_current();
++#endif
+     }
+ 
+     void ogl_graphics_driver::abort() {
+diff --git a/src/emu/drivers/src/graphics/context.cpp b/src/emu/drivers/src/graphics/context.cpp
+index f69f920..fde79f1 100644
+--- a/src/emu/drivers/src/graphics/context.cpp
++++ b/src/emu/drivers/src/graphics/context.cpp
+@@ -20,7 +20,10 @@
+ #include <drivers/graphics/context.h>
+ #include <common/platform.h>
+ 
+-#if EKA2L1_PLATFORM(WIN32)
++#if EKA2L1_PLATFORM(SWITCH)
++#include "backend/context_egl.h"
++#include <stdexcept>
++#elif EKA2L1_PLATFORM(WIN32)
+ #include "backend/context_wgl.h"
+ #elif EKA2L1_PLATFORM(IOS)
+ #include "backend/context_eagl.h"
+@@ -38,7 +41,11 @@ namespace eka2l1::drivers::graphics {
+         {{4, 6}, {4, 5}, {4, 4}, {4, 3}, {4, 2}, {4, 1}, {4, 0}, {3, 3}, {3, 2}, {3, 1}, {3, 0} }};
+ 
+     std::unique_ptr<gl_context> make_gl_context(const drivers::window_system_info &system_info, const bool stereo, const bool core) {
+-#if EKA2L1_PLATFORM(WIN32)
++#if EKA2L1_PLATFORM(SWITCH)
++        auto ctx=std::make_unique<gl_context_egl>(system_info, stereo, core, true);
++        if(!ctx->make_current()) throw std::runtime_error("Switch EGL context unavailable");
++        return ctx;
++#elif EKA2L1_PLATFORM(WIN32)
+         return std::make_unique<gl_context_wgl>(system_info, stereo, core);
+ #elif EKA2L1_PLATFORM(IOS)
+         return std::make_unique<gl_context_eagl>(system_info, stereo, core);
+diff --git a/src/emu/drivers/src/network/tls.cpp b/src/emu/drivers/src/network/tls.cpp
+index 9a1b766..872e295 100644
+--- a/src/emu/drivers/src/network/tls.cpp
++++ b/src/emu/drivers/src/network/tls.cpp
+@@ -9,6 +9,7 @@
+ #include <ws2tcpip.h>
+ #else
+ #include <arpa/inet.h>
++#include <sys/socket.h>
+ #endif
+ 
+ #include <mbedtls/ctr_drbg.h>
+diff --git a/src/emu/gdbstub/src/gdbstub.cpp b/src/emu/gdbstub/src/gdbstub.cpp
+index 52f88ff..82b6470 100644
+--- a/src/emu/gdbstub/src/gdbstub.cpp
++++ b/src/emu/gdbstub/src/gdbstub.cpp
+@@ -23,6 +23,10 @@
+ 
+ #include <cpu/arm_interface.h>
+ #include <gdbstub/gdbstub.h>
++#if defined(__SWITCH__)
++#include <arpa/inet.h>
++#include <sys/socket.h>
++#endif
+ #include <kernel/codeseg.h>
+ #include <kernel/kernel.h>
+ #include <kernel/process.h>
+diff --git a/src/emu/services/src/internet/protocols/resolver.cpp b/src/emu/services/src/internet/protocols/resolver.cpp
+index f2bf913..da85430 100644
+--- a/src/emu/services/src/internet/protocols/resolver.cpp
++++ b/src/emu/services/src/internet/protocols/resolver.cpp
+@@ -32,8 +32,10 @@
+ #include <unistd.h>
+ 
+ #include <netinet/in.h>
++#if !EKA2L1_PLATFORM(SWITCH)
+ #include <netinet/ip.h>
+ #endif
++#endif
+ 
+ #include <utils/des.h>
+ #include <utils/err.h>
+diff --git a/src/external/CMakeLists.txt b/src/external/CMakeLists.txt
+index 274bdd6..5e13e3b 100644
+--- a/src/external/CMakeLists.txt
++++ b/src/external/CMakeLists.txt
+@@ -7,6 +7,17 @@ include(CheckSymbolExists)
+ # subtree only, rather than making every caller pass the flag.
+ set(CMAKE_POLICY_VERSION_MINIMUM 3.10)
+ 
++if(EKA2L1_SWITCH)
++    # Use the maintained devkitPro archive, LZMA and zlib ports. Their Horizon
++    # patches avoid trying to compile Linux-only archive syscall paths.
++    pkg_check_modules(NXARCHIVE REQUIRED IMPORTED_TARGET libarchive)
++    pkg_check_modules(NXZLIB REQUIRED IMPORTED_TARGET zlib)
++    add_library(zlibstatic INTERFACE)
++    target_link_libraries(zlibstatic INTERFACE PkgConfig::NXZLIB)
++    add_library(archive_static INTERFACE)
++    target_link_libraries(archive_static INTERFACE PkgConfig::NXARCHIVE zlibstatic bz2 lzma lz4 zstd expat)
++    target_compile_definitions(archive_static INTERFACE LIBARCHIVE_STATIC)
++else()
+ # libarchive is the one archive reader in this tree: device dumps packed as .7z, N-Gage game cards as
+ # .zip / .7z / .rar. It is here rather than a bare 7z decoder so that another container is a matter of
+ # flipping options instead of another vendored codebase.
+@@ -118,6 +129,8 @@ if (UNIX OR APPLE)
+     set_property(TARGET archive_static PROPERTY POSITION_INDEPENDENT_CODE ON)
+ endif()
+ 
++endif()
++
+ # Force Boost directory for Dynarmic - we never use one
+ set (Boost_INCLUDE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/ext-boost/" CACHE PATH "Boost include directory")
+ if (ANDROID)
+@@ -248,6 +261,10 @@ endif()
+ 
+ add_library(glad glad/include/glad/glad.h glad/src/glad.c)
+ target_include_directories(glad PUBLIC glad/include)
++if(EKA2L1_SWITCH)
++    target_link_libraries(glad PUBLIC PkgConfig::NXGL)
++    target_compile_definitions(plutovg PRIVATE PLUTOVG_DISABLE_FONT_FACE_CACHE_LOAD)
++endif()
+ 
+ #stb
+ add_library(stb INTERFACE)
+@@ -344,7 +361,7 @@ option (BUNDLE_SPEEX "Bundle the speex library" ON)
+ # Sanitizers come from the global compiler flags, not cubeb's sanitizers-cmake
+ option (USE_SANITIZERS "Use sanitizers" OFF)
+ 
+-if (NOT EKA2L1_IOS)
++if (NOT EKA2L1_IOS AND NOT EKA2L1_SWITCH)
+     # iOS uses a native AURemoteIO audio_driver (see
+     # src/emu/drivers/.../audiounit_ios). cubeb's bundled cubeb_audiounit.cpp
+     # targets macOS CoreAudio HAL and doesn't cleanly compile on the iOS SDK.
+@@ -397,6 +414,9 @@ add_library(sqlite3
+     sqlite3/sqlite3ext.h)
+ 
+ target_include_directories(sqlite3 PUBLIC sqlite3)
++if(EKA2L1_SWITCH)
++    target_compile_definitions(sqlite3 PRIVATE SQLITE_OMIT_WAL SQLITE_MAX_MMAP_SIZE=0 SQLITE_OMIT_LOAD_EXTENSION)
++endif()
+ 
+ # miniBae. Later in driver, we will implement the full thing hopefully :D
+ file(GLOB MINIBAE_SHARED_SOURCES
+@@ -420,7 +440,11 @@ set (TSF_INCLUDE ${CMAKE_CURRENT_SOURCE_DIR} CACHE INTERNAL "TSF include path")
+ 
+ # SDL2
+ # Can't believe in 2022 the official CMake can't still ship a FindSDL2 with the program...
+-if (NOT ANDROID AND NOT EKA2L1_IOS)
++if(EKA2L1_SWITCH)
++    pkg_check_modules(NXSDL REQUIRED IMPORTED_TARGET sdl2)
++    add_library(SDL2 INTERFACE)
++    target_link_libraries(SDL2 INTERFACE PkgConfig::NXSDL)
++elseif (NOT ANDROID AND NOT EKA2L1_IOS)
+     set(CMAKE_MODULE_PATH ${CMAKE_MODULE_PATH} "${CMAKE_CURRENT_SOURCE_DIR}/sdl2-cmake-scripts")
+ 
+     if(APPLE)
+@@ -447,7 +471,21 @@ set (BUILD_TESTING OFF CACHE INTERNAL "Enable testing with ctest." FORCE)
+ # installed, regardless of the standard library the rest of the build links against.
+ set(USE_LIBCPP OFF CACHE BOOL "" FORCE)
+ 
+-add_subdirectory(uvw)
++if(EKA2L1_SWITCH)
++    if(NOT EXISTS "${EKA2L1_NX_UV_ROOT}/libuv.a")
++        message(FATAL_ERROR "Set EKA2L1_NX_UV_ROOT to built Horizon libuv")
++    endif()
++    add_library(uv_a INTERFACE)
++    target_include_directories(uv_a INTERFACE "${EKA2L1_NX_UV_SOURCE}/include" "${EKA2L1_NX_UV_SHIM}")
++    target_compile_options(uv_a INTERFACE "SHELL:-include ${EKA2L1_NX_UV_SHIM}/nx-prelude.h")
++    target_compile_definitions(uv_a INTERFACE SSIZE_MAX=0x7fffffffffffffffL)
++    target_link_libraries(uv_a INTERFACE "${EKA2L1_NX_UV_ROOT}/libuv.a" "${EKA2L1_NX_UV_ROOT}/libuv-horizon-port.o")
++    add_library(uvw INTERFACE)
++    target_include_directories(uvw INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}/uvw/src")
++    target_link_libraries(uvw INTERFACE uv_a)
++else()
++    add_subdirectory(uvw)
++endif()
+ if (ANDROID)
+     foreach (uv_target uv uv_a)
+         if (TARGET ${uv_target})
+@@ -466,7 +504,13 @@ option (UPNPC_BUILD_TESTS "Build test executables" FALSE)
+ option (UPNPC_BUILD_SAMPLE "Build sample executables" FALSE)
+ option (UPNPC_NO_INSTALL "Disable installation" TRUE)
+ 
+-add_subdirectory(miniupnp/miniupnpc)
++if(EKA2L1_SWITCH)
++    add_library(eka_switch_miniupnpc INTERFACE)
++    target_link_libraries(eka_switch_miniupnpc INTERFACE miniupnpc)
++    add_library(miniupnpc::miniupnpc ALIAS eka_switch_miniupnpc)
++else()
++    add_subdirectory(miniupnp/miniupnpc)
++endif()
+ 
+ # libtess2
+ 
+@@ -508,7 +552,7 @@ add_definitions(-DFT_CONFIG_OPTION_SUBPIXEL_RENDERING)
+ set(FT_DISABLE_HARFBUZZ ON CACHE BOOL "" FORCE)
+ set(FT_ENABLE_ERROR_STRINGS ON CACHE BOOL "" FORCE)
+ 
+-if (EKA2L1_IOS)
++if (EKA2L1_IOS OR EKA2L1_SWITCH)
+     # freetype's CMake autoprobe would otherwise pick up Homebrew's macOS
+     # libpng / zlib / bzip2 / brotli, which link as macOS dylibs and fail
+     # the iOS link step. The Symbian content we render through freetype
+diff --git a/src/external/glad/src/glad.c b/src/external/glad/src/glad.c
+index 7ef69e4..82d8e39 100755
+--- a/src/external/glad/src/glad.c
++++ b/src/external/glad/src/glad.c
+@@ -67,7 +67,12 @@ void glad_set_post_callback(GLADcallback cb) {
+ 
+ static void* get_proc(const char *namez);
+ 
+-#if defined(_WIN32) || defined(__CYGWIN__)
++#if defined(__SWITCH__)
++#include <EGL/egl.h>
++static int open_gl(void) {return 1;}
++static void close_gl(void) {}
++static void* get_proc(const char *n){return (void*)eglGetProcAddress(n);}
++#elif defined(_WIN32) || defined(__CYGWIN__)
+ #ifndef _WINDOWS_
+ #undef APIENTRY
+ #endif
+@@ -165,6 +170,7 @@ void close_gl(void) {
+ }
+ #endif
+ 
++#if !defined(__SWITCH__)
+ static
+ void* get_proc(const char *namez) {
+     void* result = NULL;
+@@ -185,6 +191,7 @@ void* get_proc(const char *namez) {
+ 
+     return result;
+ }
++#endif
+ 
+ int gladLoadGL(void) {
+     int status = 0;
+diff --git a/src/emu/common/src/virtualmem_switch.cpp b/src/emu/common/src/virtualmem_switch.cpp
+new file mode 100644
+index 0000000..a5c6a29
+--- /dev/null
++++ b/src/emu/common/src/virtualmem_switch.cpp
+@@ -0,0 +1,113 @@
++// SPDX-License-Identifier: GPL-3.0-or-later
++// Horizon guest-memory backend; executable guest pages are data on the host.
++#include <common/virtualmem.h>
++#include <switch.h>
++#include <algorithm>
++#include <cstdio>
++#include <cstring>
++#include <map>
++#include <mutex>
++#include <vector>
++#include <limits>
++
++namespace eka2l1::common {
++namespace {
++constexpr size_t page = 0x1000;
++struct region { size_t size; std::vector<unsigned char> live; };
++std::map<uintptr_t, region> regions;
++std::mutex lock;
++size_t rounded(size_t n) { return n && n <= SIZE_MAX-(page-1) ? (n+page-1)&~(page-1) : 0; }
++using iter = decltype(regions)::iterator;
++iter find_range(uintptr_t p,size_t n) {
++    auto i=regions.upper_bound(p);
++    if(i==regions.begin()) return regions.end();
++    --i;
++    if((p&(page-1)) || (n&(page-1)) || p-i->first > i->second.size || n > i->second.size-(p-i->first)) return regions.end();
++    return i;
++}
++bool change_locked(iter i, uintptr_t p, size_t n, bool map) {
++    if(i==regions.end()) return false;
++    auto &live=i->second.live;
++    size_t off=(p-i->first)/page, end=off+n/page;
++    std::vector<std::pair<size_t,size_t>> added;
++    for(size_t a=off;a<end;) {
++        if(bool(live[a])==map){++a;continue;}
++        size_t b=a+1;while(b<end && bool(live[b])!=map) ++b;
++        void *address=reinterpret_cast<void*>(i->first+a*page);
++        Result rc=map?svcMapPhysicalMemory(address,(b-a)*page):svcUnmapPhysicalMemory(address,(b-a)*page);
++        if(R_FAILED(rc)) {
++            // Roll back successful new mappings, but never misreport a failed unmap.
++            if(map) for(auto [x,y]:added) if(R_SUCCEEDED(svcUnmapPhysicalMemory(reinterpret_cast<void*>(i->first+x*page),(y-x)*page))) std::fill(live.begin()+x,live.begin()+y,0);
++            return false;
++        }
++        if(map) { std::memset(address,0,(b-a)*page); added.emplace_back(a,b); }
++        std::fill(live.begin()+a,live.begin()+b,map?1:0); a=b;
++    }
++    return true;
++}
++}
++void *map_memory(size_t n) {
++    n=rounded(n);if(!n)return nullptr;
++    std::scoped_lock guard(lock);
++    u64 base=0,size=0,extra=0;
++    if(R_FAILED(svcGetInfo(&base,InfoType_AliasRegionAddress,CUR_PROCESS_HANDLE,0)) || R_FAILED(svcGetInfo(&size,InfoType_AliasRegionSize,CUR_PROCESS_HANDLE,0)))return nullptr;
++    if(R_SUCCEEDED(svcGetInfo(&extra,InfoType_AliasRegionExtraSize,CUR_PROCESS_HANDLE,0)) && extra<=size)size-=extra;
++    if(n>size || base>UINTPTR_MAX-size)return nullptr;
++    for(uintptr_t p=base;p<=base+size-n;) {
++        auto next=regions.lower_bound(p);
++        if(next!=regions.begin()) {auto prev=std::prev(next); if(prev->first+prev->second.size>p){p=prev->first+prev->second.size;continue;}}
++        if(next!=regions.end() && next->first-p<n && next->first>=p){p=next->first+next->second.size;continue;}
++        MemoryInfo info{};u32 page_info=0;
++        if(R_FAILED(svcQueryMemory(&info,&page_info,p)))return nullptr;
++        if(info.type==MemType_Unmapped && info.addr+info.size-p>=n) {
++            try{regions.emplace(p,region{n,std::vector<unsigned char>(n/page,0)});}catch(...){return nullptr;}
++            return reinterpret_cast<void*>(p);
++        }
++        auto end=info.addr+info.size;if(end<=p)return nullptr;p=end;
++    }
++    return nullptr;
++}
++bool unmap_memory(void *ptr,size_t size) {
++    std::scoped_lock guard(lock);auto i=regions.find(reinterpret_cast<uintptr_t>(ptr));
++    if(i==regions.end()||rounded(size)!=i->second.size)return false;
++    if(!change_locked(i,i->first,i->second.size,false))return false;
++    regions.erase(i);return true;
++}
++bool commit(void *ptr,size_t n,prot perm) {
++    if(!n)return true;std::scoped_lock guard(lock);auto p=reinterpret_cast<uintptr_t>(ptr);n=rounded(n);
++    return n && change_locked(find_range(p,n),p,n,perm!=prot_none);
++}
++bool decommit(void *ptr,size_t n) {
++    if(!n)return true;std::scoped_lock guard(lock);auto p=reinterpret_cast<uintptr_t>(ptr);n=rounded(n);
++    return n && change_locked(find_range(p,n),p,n,false);
++}
++bool change_protection(void *ptr,size_t n,prot perm) {
++    // Guest permissions are enforced by the emulator MMU, not Horizon AArch64 permissions.
++    // Host code generation uses a separate libnx Jit allocation, never this mapping.
++    if(!n)return true;
++    if(perm==prot_none)return decommit(ptr,n);
++    std::scoped_lock guard(lock);auto p=reinterpret_cast<uintptr_t>(ptr);n=rounded(n);auto i=find_range(p,n);
++    if(!n||i==regions.end())return false;
++    auto a=(p-i->first)/page;return std::all_of(i->second.live.begin()+a,i->second.live.begin()+a+n/page,[](auto x){return x!=0;});
++}
++int get_host_page_size(){return page;}
++bool is_memory_wx_exclusive(){return true;}
++void *align_address_to_host_page(void *p){return reinterpret_cast<void*>(reinterpret_cast<uintptr_t>(p)&~(page-1));}
++void *map_file(const host_path &path,prot perm,size_t size,bool) {
++    if(perm==prot_none)return nullptr;
++    FILE *f=std::fopen(path.c_str(),"rb");if(!f)return nullptr;
++    if(std::fseek(f,0,SEEK_END)){fclose(f);return nullptr;} auto len=std::ftell(f);
++    if(len<0||std::fseek(f,0,SEEK_SET)){fclose(f);return nullptr;}
++    if(!size)size=static_cast<size_t>(len);
++    auto p=map_memory(size);if(!p){fclose(f);return nullptr;}
++    if(!commit(p,size,perm)){unmap_memory(p,size);fclose(f);return nullptr;}
++    auto copy=std::min(size,static_cast<size_t>(len));
++    bool ok=fread(p,1,copy,f)==copy;fclose(f);
++    if(!ok){unmap_memory(p,size);return nullptr;}return p;
++}
++bool unmap_file(void *ptr) {
++    std::scoped_lock guard(lock);auto i=regions.find(reinterpret_cast<uintptr_t>(ptr));
++    if(i==regions.end()||!change_locked(i,i->first,i->second.size,false))return false;
++    regions.erase(i);return true;
++}
++}
+diff --git a/src/emu/drivers/src/audio/backend/audio_sdl_switch.h b/src/emu/drivers/src/audio/backend/audio_sdl_switch.h
+new file mode 100644
+index 0000000..26b519b
+--- /dev/null
++++ b/src/emu/drivers/src/audio/backend/audio_sdl_switch.h
+@@ -0,0 +1,47 @@
++// SPDX-License-Identifier: GPL-3.0-or-later
++#pragma once
++#include <drivers/audio/audio.h>
++#include <SDL.h>
++#include <algorithm>
++#include <cstring>
++namespace eka2l1::drivers {
++class switch_audio_output final : public audio_output_stream {
++    SDL_AudioDeviceID dev_{}; data_callback cb_; std::atomic<bool> playing_{false}, paused_{false}, drained_{false};
++    std::atomic<float> vol_{1.f}; std::atomic<uint64_t> frames_{0};
++    static void callback(void *user, Uint8 *data, int bytes) {
++        auto &s=*static_cast<switch_audio_output*>(user); std::memset(data,0,bytes);
++        if(!s.playing_||s.paused_||s.driver_->suspending())return;
++        if(s.drained_.exchange(false)){s.playing_=false;if(s.drained_callback_)s.drained_callback_();return;}
++        auto requested=static_cast<size_t>(bytes)/(sizeof(int16_t)*s.channels);
++        auto *samples=reinterpret_cast<int16_t*>(data);size_t got=std::min(requested,s.cb_(samples,requested));
++        float scale=s.vol_.load()*s.driver_->master_volume()/100.f;
++        for(size_t i=0;i<got*s.channels;++i)samples[i]=static_cast<int16_t>(std::clamp(samples[i]*scale,-32768.f,32767.f));
++        std::fill(samples+got*s.channels,samples+requested*s.channels,0);s.frames_+=got;
++        if(got<requested)s.drained_=true;
++    }
++public:
++    switch_audio_output(audio_driver *d,uint32_t rate,uint8_t ch,data_callback cb):audio_output_stream(d,rate,ch),cb_(std::move(cb)) {
++        SDL_AudioSpec want{};want.freq=rate;want.format=AUDIO_S16SYS;want.channels=ch;want.samples=512;want.callback=callback;want.userdata=this;
++        dev_=SDL_OpenAudioDevice(nullptr,0,&want,nullptr,0);
++    }
++    ~switch_audio_output(){if(dev_)SDL_CloseAudioDevice(dev_);}
++    bool valid()const{return dev_!=0;}
++    bool start()override{if(!dev_)return false;SDL_LockAudioDevice(dev_);if(!paused_)frames_=0;paused_=false;drained_=false;playing_=true;SDL_UnlockAudioDevice(dev_);SDL_PauseAudioDevice(dev_,0);return true;}
++    bool stop()override{if(!dev_)return false;SDL_PauseAudioDevice(dev_,1);playing_=false;paused_=false;drained_=false;return true;}
++    void pause()override{paused_=true;}
++    bool is_playing()override{return playing_;}
++    bool is_pausing()override{return paused_;}
++    bool set_volume(float v)override{vol_=std::clamp(v,0.f,1.f);return true;}
++    float get_volume()const override{return vol_;}
++    bool current_frame_position(uint64_t *pos)override{if(!pos)return false;*pos=frames_;return true;}
++};
++class switch_audio_driver final: public audio_driver {
++    bool initialized_;
++public:
++    switch_audio_driver(uint32_t vol,player_type midi):audio_driver(vol,midi),initialized_(SDL_InitSubSystem(SDL_INIT_AUDIO)==0){}
++    ~switch_audio_driver(){if(initialized_)SDL_QuitSubSystem(SDL_INIT_AUDIO);}
++    std::unique_ptr<audio_output_stream> new_output_stream(uint32_t r,uint8_t c,data_callback cb)override{if(!initialized_||!c||!r)return {};auto stream=std::make_unique<switch_audio_output>(this,r,c,std::move(cb));if(!stream->valid())return {};return stream;}
++    std::unique_ptr<audio_input_stream> new_input_stream(uint32_t,uint8_t,data_callback)override{return {};}
++    uint32_t native_sample_rate()override{return 48000;}
++};
++}
+diff --git a/src/emu/drivers/src/network/tls_trust_switch.cpp b/src/emu/drivers/src/network/tls_trust_switch.cpp
+new file mode 100644
+index 0000000..762cc02
+--- /dev/null
++++ b/src/emu/drivers/src/network/tls_trust_switch.cpp
+@@ -0,0 +1,6 @@
++// SPDX-License-Identifier: GPL-3.0-or-later
++#include "tls_trust.h"
++namespace eka2l1::drivers {
++// No host trust-store bridge yet. Fail closed rather than accepting invalid certificates.
++bool verify_system_certificate(const tls_certificate_chain &,const std::string &) {return false;}
++}
+diff --git a/src/emu/switch/main.cpp b/src/emu/switch/main.cpp
+new file mode 100644
+index 000000000..50a77e696
+--- /dev/null
++++ b/src/emu/switch/main.cpp
+@@ -0,0 +1,140 @@
++// SPDX-License-Identifier: GPL-3.0-or-later
++#include <switch.h>
++#undef INVALID_HANDLE
++#include <common/log.h>
++#include <common/path.h>
++#include <common/cvt.h>
++#include <config/config.h>
++#include <config/app_settings.h>
++#include <system/epoc.h>
++#include <system/devices.h>
++#include <system/installation/archive.h>
++#include <system/installation/rpkg.h>
++#include <kernel/kernel.h>
++#include <package/manager.h>
++#include <services/applist/applist.h>
++#include <utils/apacmd.h>
++#include <services/window/window.h>
++#include <services/window/screen.h>
++#include <drivers/audio/audio.h>
++#include <drivers/graphics/graphics.h>
++#include <drivers/itc.h>
++#include <drivers/input/common.h>
++#include <atomic>
++#include <cstdio>
++#include <cerrno>
++#include <cstring>
++#include <exception>
++#include <sys/stat.h>
++#include <filesystem>
++#include <thread>
++#include <future>
++#include <unistd.h>
++#include <algorithm>
++#include <vector>
++using namespace eka2l1;
++void eka_nx_pump_dialogs();
++namespace fs=std::filesystem;
++static PadState pad;
++static bool console_active=false;
++static constexpr const char *root="sdmc:/switch/EKA2L1";
++static void boot(const char *msg) {
++    FILE *f=fopen("sdmc:/switch/EKA2L1/boot.log","a");
++    if(!f) f=fopen("sdmc:/eka2l1-boot.log","a");
++    if(f){fprintf(f,"%s\n",msg);fflush(f);fclose(f);}
++}
++static bool mkdir_ok(const char *p){
++    struct stat st{};
++    if(stat(p,&st)==0)return S_ISDIR(st.st_mode);
++    if(mkdir(p,0777)==0)return true;
++    return stat(p,&st)==0 && S_ISDIR(st.st_mode);
++}
++static void wait_exit(const char *msg){
++    boot(msg);
++    if(!console_active){consoleInit(nullptr);console_active=true;}
++    printf("\n%s\nPress + or B to exit.\n",msg);consoleUpdate(nullptr);
++    while(appletMainLoop()){padUpdate(&pad);if(padGetButtonsDown(&pad)&(HidNpadButton_B|HidNpadButton_Plus))break;consoleUpdate(nullptr);svcSleepThread(16000000);}
++}
++static void info(const char *msg) {puts(msg);consoleUpdate(nullptr);}
++static int choose(const char *title,const std::vector<std::string>& labels) {
++    if(labels.empty())return -1;size_t i=0;bool redraw=true;
++    while(appletMainLoop()) {
++        if(redraw){consoleClear();printf("EKA2L1-NX\n%s\n\n",title);size_t start=i>=13?i-13:0;for(size_t n=start;n<labels.size()&&n<start+15;++n)printf("%s %s\n",i==n?">":" ",labels[n].c_str());puts("\nA Select  B Back   + Exit");redraw=false;}
++        padUpdate(&pad);auto down=padGetButtonsDown(&pad);
++        if(down&(HidNpadButton_B|HidNpadButton_Plus))return -1;
++        if(down&HidNpadButton_Up){i=(i+labels.size()-1)%labels.size();redraw=true;}
++        if(down&HidNpadButton_Down){i=(i+1)%labels.size();redraw=true;}
++        if(down&HidNpadButton_A)return static_cast<int>(i);
++        consoleUpdate(nullptr);
++    }return -1;
++}
++static void present(drivers::graphics_driver *gfx,epoc::screen *scr,int &fence){
++    if(!scr||!scr->screen_texture)return;
++    gfx->wait_for(&fence);drivers::graphics_command_builder b;
++    const vec2 output(1280,720);rect vp;vp.size=output;b.set_swapchain_size(output);b.backup_state();b.bind_bitmap(0);
++    b.set_feature(drivers::graphics_feature::cull,false);b.set_feature(drivers::graphics_feature::depth_test,false);b.set_feature(drivers::graphics_feature::blend,false);b.set_feature(drivers::graphics_feature::clipping,false);b.set_feature(drivers::graphics_feature::stencil_test,false);b.set_viewport(vp);b.clear({0,0,0,1,0,0},drivers::draw_buffer_bit_color_buffer);
++    auto mode=scr->current_mode();if(mode.size.x<=0||mode.size.y<=0)return;
++    rect src,dest;src.size=mode.size;src.size*=scr->display_scale_factor;
++    float scale=std::min(1280.f/mode.size.x,720.f/mode.size.y);dest.size=vec2(static_cast<int>(mode.size.x*scale),static_cast<int>(mode.size.y*scale));dest.top=vec2((1280-dest.size.x)/2,(720-dest.size.y)/2);scr->absolute_pos=dest.top;
++    b.set_texture_filter(scr->screen_texture,true,drivers::filter_option::linear);b.set_texture_filter(scr->screen_texture,false,drivers::filter_option::linear);
++    b.draw_bitmap(scr->screen_texture,0,dest,src,vec2(0,0),0.f,0);b.load_backup_state();fence=-100;b.present(&fence);auto list=b.retrieve_command_list();gfx->submit_command_list(list);
++}
++static int run_emulator() {
++    boot("\nEKA2L1-NX 0.0.2 startup: main entered");
++    consoleInit(nullptr);console_active=true;padConfigureInput(1,HidNpadStyleSet_NpadStandard);padInitializeDefault(&pad);
++    boot("startup: console initialized");
++    info("EKA2L1-NX starting...");
++    if(!mkdir_ok("sdmc:/switch")||!mkdir_ok(root)||chdir(root)!=0){wait_exit("Cannot open data directory");return 1;}
++    boot("startup: working directory set");
++    for(auto p:{"data","data/roms","data/drives","data/drives/z","games","cache"})if(!mkdir_ok(p)){wait_exit(p);return 1;}
++    boot("startup: directories prepared");
++    log::setup_log(nullptr);boot("startup: logger ready");
++    if(R_SUCCEEDED(romfsInit())){set_runtime_resource_root(host_path("romfs:/"));boot("startup: resource ROMFS mounted");}else{wait_exit("Failed to mount NRO resources");return 1;}
++    config::state conf;conf.deserialize();conf.storage=host_path("sdmc:/switch/EKA2L1/data");conf.cpu_load_save=false;
++    boot("startup: config loaded");
++    {device_manager devices(&conf);boot("startup: devices scanned");
++    if(!devices.total()){
++        int sel=choose("Install your own N-Gage firmware",{"Import firmware.zip","Import firmware.rom + optional firmware.rpkg"});
++        if(sel<0)return 0;
++        auto progress=[](size_t done,size_t total){if(total)printf("\rImport %zu%%",done*100/total);consoleUpdate(nullptr);};
++        const host_path roms("sdmc:/switch/EKA2L1/data/roms"),z("sdmc:/switch/EKA2L1/data/drives/z");
++        boot("startup: import requested");
++        auto result=sel==0?loader::install_archive(&devices,host_path("firmware.zip"),roms,z,true,progress,nullptr,[](const std::vector<std::string>&){return 0;}):loader::install_rom_with_optional_rpkg(&devices,host_path("firmware.rom"),fs::exists("firmware.rpkg")?host_path("firmware.rpkg"):host_path{},roms,z,true,progress,nullptr);
++        printf("\nImport result: %d\nRestart EKA2L1-NX.\n",int(result));consoleUpdate(nullptr);wait_exit("Firmware import finished");return 0;
++    }}
++    socketInitializeDefault();setenv("UV_THREADPOOL_SIZE","2",0);setenv("UV_THREADPOOL_STACK_SIZE","1048576",0);
++    config::app_settings settings(&conf);boot("startup: app settings loaded");
++    auto audio=drivers::make_audio_driver(drivers::audio_driver_backend::cubeb,conf.audio_master_volume,drivers::player_type_tsf);boot("startup: audio initialized");
++    if(audio){audio->set_bank_path(drivers::MIDI_BANK_TYPE_HSB,runtime_resource_path(conf.hsb_bank_path));audio->set_bank_path(drivers::MIDI_BANK_TYPE_SF2,runtime_resource_path(conf.sf2_bank_path));}
++    system_create_components comp;comp.conf_=&conf;comp.settings_=&settings;comp.audio_=audio.get();comp.graphics_=nullptr;comp.cache_root_=host_path("sdmc:/switch/EKA2L1/cache");
++    auto sys=std::make_unique<eka2l1::system>(comp);boot("startup: system constructed");sys->startup();boot("startup: ARM core started");auto *dev=sys->get_device_manager();
++    std::vector<std::string> devices;for(auto &d:dev->get_devices())devices.emplace_back(d.model+" ("+d.firmware_code+")");int selected=choose("Select device",devices);
++    if(selected<0||!sys->set_device(static_cast<uint8_t>(selected))){sys.reset();audio.reset();socketExit();consoleExit(nullptr);console_active=false;return 1;}
++    conf.device=selected;sys->mount_device_drives();sys->mount(drive_z,drive_media::rom,host_path("sdmc:/switch/EKA2L1/data/drives/z"),io_attrib_internal|io_attrib_write_protected);
++    std::vector<std::string> cards{"No game card"};for(auto &e:fs::directory_iterator("games"))if(e.is_directory()||e.path().extension()==".zip"||e.path().extension()==".7z")cards.push_back(e.path().string());
++    int card=choose("Game card",cards);if(card>0){auto result=sys->install_ngage_game_card(host_path(cards[card]),[](std::string name){printf("Game: %s\n",name.c_str());consoleUpdate(nullptr);});printf("Card result: %d\n",int(result));}
++    sys->initialize_user_parties();sys->get_packages()->load_registries();sys->get_packages()->migrate_legacy_registries();
++    auto *kern=sys->get_kernel_system();auto *apps=reinterpret_cast<applist_server*>(kern->get_by_name<service::server>(get_app_list_server_name_by_epocver(kern->get_epoc_version())));auto *ws=reinterpret_cast<window_server*>(kern->get_by_name<service::server>(get_winserv_name_by_epocver(kern->get_epoc_version())));
++    if(!apps||!ws){info("Device did not boot its app/window server");while(appletMainLoop()){padUpdate(&pad);if(padGetButtonsDown(&pad)&HidNpadButton_Plus)break;consoleUpdate(nullptr);}sys.reset();audio.reset();socketExit();consoleExit(nullptr);console_active=false;return 1;}
++    auto &regs=apps->get_registerations();apps->rescan_registries(sys->get_io_system());std::vector<std::string> titles;std::vector<size_t> indices;for(size_t i=0;i<regs.size();++i)if(!regs[i].caps.is_hidden){titles.push_back(common::ucs2_to_utf8(regs[i].mandatory_info.long_caption.to_std_string(nullptr)));indices.push_back(i);}
++    int a=choose("Launch application",titles);if(a<0){sys.reset();audio.reset();socketExit();consoleExit(nullptr);console_active=false;return 0;}
++    consoleExit(nullptr);console_active=false;
++    drivers::graphics_driver_ptr gfx;
++    std::promise<bool> graphics_ready;auto ready=graphics_ready.get_future();
++    std::thread render([&]{try {gfx=drivers::create_graphics_driver(drivers::graphic_api::opengl,drivers::window_system_info(drivers::window_system_type::fbDev,nullptr,nwindowGetDefault(),nullptr));graphics_ready.set_value(bool(gfx));if(gfx)gfx->run();}catch(...){try{graphics_ready.set_value(false);}catch(...){} }});
++    if(!ready.get()){render.join();sys.reset();audio.reset();socketExit();return 1;}
++    sys->set_graphics_driver(gfx.get());
++    int fence=0;auto *screen=ws->get_screen(0);if(screen){screen->set_screen_mode(ws,gfx.get(),screen->crr_mode);screen->add_screen_redraw_callback(nullptr,[&](void*,epoc::screen *s,bool){present(gfx.get(),s,fence);});}
++    std::atomic<bool> running{true};epoc::apa::command_line cmd;kernel::uid thread_id{};kern->lock();bool launched=apps->launch_app(regs[indices[a]],cmd,&thread_id,[&](kernel::process*){running=false;});kern->unlock();
++    if(launched){std::thread guest([&]{while(running)sys->loop();});
++       constexpr struct{u64 button;int scan;} keys[]={{HidNpadButton_Up,epoc::std_key_up_arrow},{HidNpadButton_Down,epoc::std_key_down_arrow},{HidNpadButton_Left,epoc::std_key_left_arrow},{HidNpadButton_Right,epoc::std_key_right_arrow},{HidNpadButton_A,epoc::std_key_enter},{HidNpadButton_X,epoc::std_key_device_0},{HidNpadButton_Y,epoc::std_key_device_1},{HidNpadButton_B,epoc::std_key_escape}};
++       while(running&&appletMainLoop()){eka_nx_pump_dialogs();padUpdate(&pad);u64 down=padGetButtonsDown(&pad),up=padGetButtonsUp(&pad);if(down&HidNpadButton_Plus)break;for(auto key:keys)if((down|up)&key.button){drivers::input_event e{};e.type_=drivers::input_event_type::key_raw;e.key_.code_=key.scan;e.key_.state_=(down&key.button)?drivers::key_state::pressed:drivers::key_state::released;ws->queue_input_from_driver(e);}svcSleepThread(8000000);}
++       running=false;kern->stop_cores_idling();guest.join();}
++    gfx->abort();render.join();sys.reset();gfx.reset();audio.reset();socketExit();romfsExit();return 0;
++}
++
++int main(){
++    try {return run_emulator();}
++    catch(const std::exception &e){wait_exit(e.what());return 1;}
++    catch(...){wait_exit("Unhandled startup exception");return 1;}
++}
+diff --git a/src/emu/switch/dialogs.cpp b/src/emu/switch/dialogs.cpp
+new file mode 100644
+index 0000000..c128731
+--- /dev/null
++++ b/src/emu/switch/dialogs.cpp
+@@ -0,0 +1,37 @@
++// SPDX-License-Identifier: GPL-3.0-or-later
++#include <switch.h>
++#include <common/applauncher.h>
++#include <common/cvt.h>
++#include <drivers/ui/input_dialog.h>
++#include <algorithm>
++#include <atomic>
++#include <memory>
++#include <mutex>
++#include <deque>
++#include <vector>
++namespace {
++struct request{std::atomic<bool> cancelled{false};std::function<void()> run;};
++std::mutex dialog_mutex;std::deque<std::shared_ptr<request>> queue;std::weak_ptr<request> active_input;
++void push(const std::shared_ptr<request>& r){std::scoped_lock l(dialog_mutex);queue.push_back(r);}
++bool keyboard(std::string initial,std::string guide,std::string ok,int max,std::string &output){
++    SwkbdConfig k{};if(R_FAILED(swkbdCreate(&k,0)))return false;
++    swkbdConfigMakePresetDefault(&k);swkbdConfigSetStringLenMax(&k,std::clamp(max,1,500));swkbdConfigSetInitialText(&k,initial.c_str());swkbdConfigSetGuideText(&k,guide.c_str());swkbdConfigSetOkButtonText(&k,ok.c_str());
++    std::vector<char> input(2048);Result r=swkbdShow(&k,input.data(),input.size());swkbdClose(&k);if(R_FAILED(r))return false;output=input.data();return true;
++}
++}
++void eka_nx_pump_dialogs(){std::shared_ptr<request> r;{std::scoped_lock l(dialog_mutex);if(queue.empty())return;r=queue.front();queue.pop_front();}if(!r->cancelled)r->run();}
++namespace eka2l1::common {
++bool launch_browser(const std::string &){return false;} // no hidden redirects from guests
++}
++namespace eka2l1::drivers::ui {
++bool open_input_view(const std::u16string &initial,int max,input_dialog_complete_callback cb){
++    auto req=std::make_shared<request>();std::weak_ptr<request> weak=req;
++    req->run=[weak,initial,max,cb=std::move(cb)]{auto r=weak.lock();if(!r||r->cancelled)return;std::string entered;bool ok=keyboard(common::ucs2_to_utf8(initial),"Symbian input","OK",max,entered);if(!r->cancelled&&cb)cb(ok?common::utf8_to_ucs2(entered):initial);};
++    {std::scoped_lock l(dialog_mutex);if(auto prev=active_input.lock())prev->cancelled=true;active_input=req;queue.push_back(req);}return true;
++}
++void close_input_view(){std::scoped_lock l(dialog_mutex);if(auto r=active_input.lock())r->cancelled=true;active_input.reset();}
++dialog_cancel_callback show_yes_no_dialog(const std::u16string &text,const std::u16string &yes,const std::u16string &no,yes_no_dialog_complete_callback cb){
++    auto req=std::make_shared<request>();std::weak_ptr<request> weak=req;
++    req->run=[weak,text,yes,no,cb=std::move(cb)]{auto r=weak.lock();if(!r||r->cancelled)return;std::string ignored,guide=common::ucs2_to_utf8(text)+" (Cancel: "+common::ucs2_to_utf8(no)+")";bool ok=keyboard("",guide,common::ucs2_to_utf8(yes),1,ignored);if(!r->cancelled&&cb)cb(ok?0:1);};push(req);return [weak]{if(auto r=weak.lock())r->cancelled=true;};
++}
++}
+diff --git a/src/emu/switch/CMakeLists.txt b/src/emu/switch/CMakeLists.txt
+new file mode 100644
+index 000000000..45e26210a
+--- /dev/null
++++ b/src/emu/switch/CMakeLists.txt
+@@ -0,0 +1,16 @@
++add_executable(EKA2L1-NX main.cpp dialogs.cpp)
++target_link_libraries(EKA2L1-NX PRIVATE common cpu drivers epoc epockern epocloader epocpkg epocservs lunasvg sqlite3 yaml-cpp)
++set_target_properties(EKA2L1-NX PROPERTIES OUTPUT_NAME EKA2L1-NX)
++set(NX_ROMFS "${CMAKE_CURRENT_BINARY_DIR}/romfs")
++file(MAKE_DIRECTORY "${NX_ROMFS}/resources/upscale" "${NX_ROMFS}/patch" "${NX_ROMFS}/compat")
++file(COPY "${CMAKE_CURRENT_SOURCE_DIR}/../drivers/resources/gles/" DESTINATION "${NX_ROMFS}/resources")
++file(COPY "${CMAKE_CURRENT_SOURCE_DIR}/../drivers/resources/defaultbank.sf2" "${CMAKE_CURRENT_SOURCE_DIR}/../drivers/resources/defaultbank.hsb" DESTINATION "${NX_ROMFS}/resources")
++file(GLOB NX_UPSCALE "${CMAKE_CURRENT_SOURCE_DIR}/../drivers/resources/upscale/*.frag")
++file(COPY ${NX_UPSCALE} DESTINATION "${NX_ROMFS}/resources/upscale")
++file(GLOB NX_PATCHES "${CMAKE_CURRENT_SOURCE_DIR}/../../patch/*/group/*.map" "${CMAKE_CURRENT_SOURCE_DIR}/../../patch/*/group/*.dll")
++file(COPY ${NX_PATCHES} DESTINATION "${NX_ROMFS}/patch")
++file(COPY "${CMAKE_CURRENT_SOURCE_DIR}/../../../miscs/compat/" DESTINATION "${NX_ROMFS}/compat")
++add_custom_command(TARGET EKA2L1-NX POST_BUILD
++    COMMAND ${NX_NACPTOOL_EXE} --create "EKA2L1-NX" "EKA2L1 contributors" "0.0.2" ${CMAKE_CURRENT_BINARY_DIR}/EKA2L1-NX.nacp
++    COMMAND ${NX_ELF2NRO_EXE} $<TARGET_FILE:EKA2L1-NX> ${CMAKE_CURRENT_BINARY_DIR}/EKA2L1-NX.nro --nacp=${CMAKE_CURRENT_BINARY_DIR}/EKA2L1-NX.nacp --icon=${NX_DEFAULT_ICON} --romfsdir=${NX_ROMFS}
++    VERBATIM)
+diff --git a/src/emu/switch/README.md b/src/emu/switch/README.md
+new file mode 100644
+index 0000000..a35dd6d
+--- /dev/null
++++ b/src/emu/switch/README.md
+@@ -0,0 +1,13 @@
++# EKA2L1-NX experimental port
++
++This is a work-in-progress native Horizon port of EKA2L1, not a Linux/Android package. It uses the upstream guest kernel, ARM32 Dynarmic JIT, Mesa OpenGL ES, and SDL2 audio. It does not ship Nokia firmware or commercial games. Use your own legitimate dumps.
++
++## Build
++
++Use devkitA64, libnx, Switch Mesa EGL, SDL2, FFmpeg and libarchive portlibs. The Nintendo Switch libuv port from TooTallNate/pacman-packages (nxjs branch, switch/libuv, MIT licensed underlying libuv) is required. Build libuv for Switch using its own recipe, supply its build directory, source directory and shim include with `EKA2L1_NX_UV_ROOT`, `EKA2L1_NX_UV_SOURCE` and `EKA2L1_NX_UV_SHIM`. Configure the EKA2L1 root using devkitPro's Switch.cmake and build target `EKA2L1-NX`. NRO packaging includes upstream HLE patches and GLES shaders in ROMFS. Native JIT requires supported CodeMemory permissions in the homebrew loader; use full-memory title takeover, not Album.
++
++## User files
++
++The port uses `sdmc:/switch/EKA2L1/`. Place an owned firmware dump in `firmware.zip` or `firmware.rom` (with optional `firmware.rpkg`). Put game card dumps in `games/`. No SD repartition or system firmware changes are performed. The initial text menu supports firmware import, selecting an installed firmware and card, and launching an app. Plus returns to hbmenu. No microphone or host trust store bridge yet. TLS rejects unverified certificates rather than silently accepting them.
++
++No on-console validation has been completed yet.
+diff --git a/src/emu/system/src/epoc.cpp b/src/emu/system/src/epoc.cpp
+index 0c8eff99b..8a3d5a8fb 100644
+--- a/src/emu/system/src/epoc.cpp
++++ b/src/emu/system/src/epoc.cpp
+@@ -692,8 +692,21 @@ namespace eka2l1 {
+         file_system_inst physical_fs = create_physical_filesystem(epocver::epoc94, "");
+         physical_fs_id_ = io_->add_filesystem(physical_fs);
+ 
++#if EKA2L1_PLATFORM(SWITCH)
++        try {
++            exmonitor = arm::create_exclusive_monitor(cpu_type, 1);
++            cpu = arm::create_core(exmonitor.get(), cpu_type);
++        } catch (const std::bad_alloc &) {
++            if (cpu_type != arm_emulator_type::dynarmic) throw;
++            LOG_WARN(SYSTEM, "Switch JIT allocation failed; falling back to Dyncom");
++            cpu_type = arm_emulator_type::dyncom;
++            exmonitor = arm::create_exclusive_monitor(cpu_type, 1);
++            cpu = arm::create_core(exmonitor.get(), cpu_type);
++        }
++#else
+         exmonitor = arm::create_exclusive_monitor(cpu_type, 1);
+         cpu = arm::create_core(exmonitor.get(), cpu_type);
++#endif
+ 
+         kern_ = std::make_unique<kernel_system>(parent_, timing_.get(), io_.get(), conf_, app_settings_, &romf_, cpu.get(),
+             disassembler_.get());

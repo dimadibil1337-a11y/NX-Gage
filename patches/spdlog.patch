@@ -1,0 +1,18 @@
+diff --git a/include/spdlog/details/os-inl.h b/include/spdlog/details/os-inl.h
+index 92dfe12..88f2ef7 100644
+--- a/include/spdlog/details/os-inl.h
++++ b/include/spdlog/details/os-inl.h
+@@ -260,6 +260,13 @@ SPDLOG_INLINE int utc_minutes_offset(const std::tm &tm) {
+     auto offset_seconds = utc_time_t - local_time_t;
+     return static_cast<int>(offset_seconds / 60);
+ }
++#elif defined(__SWITCH__)
++SPDLOG_INLINE int utc_minutes_offset(const std::tm &tm) {
++    auto local=tm;const auto t=std::mktime(&local);std::tm utc{};
++    if(t==(std::time_t)-1 || !gmtime_r(&t,&utc))return 0;
++    utc.tm_isdst=local.tm_isdst;const auto as_local=std::mktime(&utc);
++    return as_local==(std::time_t)-1?0:static_cast<int>((t-as_local)/60);
++}
+ #else
+ // On unix simply use tm_gmtoff
+ SPDLOG_INLINE int utc_minutes_offset(const std::tm &tm) {

@@ -1,0 +1,13 @@
+diff --git a/src/uvw/fs.h b/src/uvw/fs.h
+index 878ad64..0aeef8f 100644
+--- a/src/uvw/fs.h
++++ b/src/uvw/fs.h
+@@ -33,7 +33,7 @@ enum class uvw_fs_type : std::underlying_type_t<uv_fs_type> {
+     ACCESS = UV_FS_ACCESS,
+     CHMOD = UV_FS_CHMOD,
+     FCHMOD = UV_FS_FCHMOD,
+-    FSYNC = UV_FS_FSYNC,
++    FSYNC_EVENT = UV_FS_FSYNC,
+     FDATASYNC = UV_FS_FDATASYNC,
+     UNLINK = UV_FS_UNLINK,
+     RMDIR = UV_FS_RMDIR,
