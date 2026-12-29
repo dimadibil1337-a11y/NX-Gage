@@ -24,7 +24,7 @@ NX Gage is a native **Horizon OS** port of [EKA2L1](https://github.com/EKA2L1/EK
 
 ## Installation
 
-1. Download `NX-Gage-0.0.14.nro` from Releases.
+1. Download `NX-Gage-0.0.16.nro` from Releases.
 2. Place it in `sdmc:/switch/EKA2L1/`. The data directory retains its old name for compatibility.
 3. Supply your own legally obtained original N-Gage firmware dump as `firmware.rom` (optional `firmware.rpkg`) or `firmware.zip` in the same folder.
 4. Put your own game card dumps in `games/`. Put compatible Symbian 6.1 SIS apps in `homebrew/` or `games/`.
@@ -42,6 +42,7 @@ No firmware, commercial game, ROM dump or save file is included. No repartition 
 | L3 / R3 | 9 / 0 |
 | Plus | Enter |
 | Right stick left / right | Left / right soft key |
+| Right stick up / down | Pencil/Edit / C/Clear |
 | Minus | Right soft key |
 | Plus + Minus together | Exit |
 

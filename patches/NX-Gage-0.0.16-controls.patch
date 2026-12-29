@@ -1,0 +1,165 @@
+--- a/README.md
++++ b/README.md
+@@ -24,7 +24,7 @@
+ 
+ ## Installation
+ 
+-1. Download `NX-Gage-0.0.14.nro` from Releases.
++1. Download `NX-Gage-0.0.16.nro` from Releases.
+ 2. Place it in `sdmc:/switch/EKA2L1/`. The data directory retains its old name for compatibility.
+ 3. Supply your own legally obtained original N-Gage firmware dump as `firmware.rom` (optional `firmware.rpkg`) or `firmware.zip` in the same folder.
+ 4. Put your own game card dumps in `games/`. Put compatible Symbian 6.1 SIS apps in `homebrew/` or `games/`.
+@@ -42,6 +42,7 @@
+ | L3 / R3 | 9 / 0 |
+ | Plus | Enter |
+ | Right stick left / right | Left / right soft key |
++| Right stick up / down | Pencil/Edit / C/Clear |
+ | Minus | Right soft key |
+ | Plus + Minus together | Exit |
+ 
+--- a/docs/README-RU.md
++++ b/docs/README-RU.md
+@@ -1,6 +1,6 @@
+ # NX Gage для Switch
+ 
+-Нативный порт EKA2L1 для оригинальной Nokia N-Gage / QD. Версия 0.0.14 поддерживает четыре темы Frutiger Aero, графические фильтры, масштаб 1–10×, настройки экрана и экспериментальную загрузку PNG-текстур. Полный каталог игр пока не проверен.
++Нативный порт EKA2L1 для оригинальной Nokia N-Gage / QD. Версия 0.0.16 поддерживает четыре темы Frutiger Aero, графические фильтры, масштаб 1–10×, настройки экрана и экспериментальную загрузку PNG-текстур. Полный каталог игр пока не проверен.
+ 
+ ## Установка
+ 
+@@ -9,3 +9,5 @@
+ В меню A — выбрать, B — назад, X — настройки, Y — сменить тему. Для первого запуска 1×, фильтр bilinear, текстурпаки выключены.
+ 
+ Прошивка, игры и сохранения в релиз не входят. При ошибке приложите boot.log, EKA2L1.log и отчёт Atmosphère, если он имеется.
++
++В игре: правый стик вверх — Pencil/Edit, вниз — C/Clear. Остальная раскладка прежняя.
+--- a/docs/BUILD.md
++++ b/docs/BUILD.md
+@@ -1,13 +1,13 @@
+ # Building NX Gage for Horizon
+ 
+-Use the release asset `NX-Gage-0.0.14-source.tar.zst`: this is the prepared source tree matching v0.0.14, not an object cache. The repository also exposes the port sources and original base patches for review.
++Use the release asset `NX-Gage-0.0.16-source.tar.zst`: this is the prepared source tree matching v0.0.16, not an object cache. The repository also exposes the port sources and original base patches for review.
+ 
+ The release was compiled with devkitA64/libnx + Switch Mesa EGL, SDL2, FFmpeg, libarchive and Switch portlibs. The devkitPro Docker image layer digests used for the build are recorded in `patches/devkitpro-manifest.json`; the EKA2L1 upstream and submodule revisions are recorded beside it. The source archive includes the already-patched Horizon libuv 1.52.1 tree and the original port recipe from TooTallNate/pacman-packages, with its license.
+ 
+ On a Linux host with devkitPro Switch development packages installed:
+ 
+ ```sh
+-tar --zstd -xf NX-Gage-0.0.14-source.tar.zst
++tar --zstd -xf NX-Gage-0.0.16-source.tar.zst
+ cd NX-Gage-source
+ export DEVKITPRO=/opt/devkitpro
+ ./build-switch.sh
+--- a/upstream/src/emu/switch/CMakeLists.txt
++++ b/upstream/src/emu/switch/CMakeLists.txt
+@@ -11,6 +11,6 @@
+ file(COPY ${NX_PATCHES} DESTINATION "${NX_ROMFS}/patch")
+ file(COPY "${CMAKE_CURRENT_SOURCE_DIR}/../../../miscs/compat/" DESTINATION "${NX_ROMFS}/compat")
+ add_custom_command(TARGET EKA2L1-NX POST_BUILD
+-    COMMAND ${NX_NACPTOOL_EXE} --create "NX Gage" "EKA2L1 contributors" "0.0.14" ${CMAKE_CURRENT_BINARY_DIR}/EKA2L1-NX.nacp
++    COMMAND ${NX_NACPTOOL_EXE} --create "NX Gage" "EKA2L1 contributors" "0.0.16" ${CMAKE_CURRENT_BINARY_DIR}/EKA2L1-NX.nacp
+     COMMAND ${NX_ELF2NRO_EXE} $<TARGET_FILE:EKA2L1-NX> ${CMAKE_CURRENT_BINARY_DIR}/EKA2L1-NX.nro --nacp=${CMAKE_CURRENT_BINARY_DIR}/EKA2L1-NX.nacp --icon=${CMAKE_CURRENT_SOURCE_DIR}/nx_gage_icon.jpg --romfsdir=${NX_ROMFS}
+     VERBATIM)
+--- a/upstream/src/emu/switch/main.cpp
++++ b/upstream/src/emu/switch/main.cpp
+@@ -168,7 +168,7 @@
+     b.draw_bitmap(scr->screen_texture,0,dest,src,vec2(0,0),0.f,aero.filter>=2?drivers::bitmap_draw_flag_use_upscale_shader:0);b.load_backup_state();fence=-100;b.present(&fence);auto list=b.retrieve_command_list();gfx->submit_command_list(list);
+ }
+ static int run_emulator() {
+-    boot("\nNX Gage 0.0.14 startup: main entered");
++    boot("\nNX Gage 0.0.16 startup: main entered");
+     consoleInit(nullptr);console_active=true;padConfigureInput(1,HidNpadStyleSet_NpadStandard);padInitializeDefault(&pad);
+     boot("startup: console initialized");
+     info("NX Gage starting...");
+@@ -290,7 +290,7 @@
+     if(!apps||!ws){wait_exit("Device did not boot its app/window server");sys.reset();audio.reset();consoleExit(nullptr);console_active=false;return 0;}
+     apa_app_registry *launch_reg=nullptr;
+     if(chosen_game){
+-        if(choose("Launch N-Gage game | + OK | + and - Exit\nA=5 B=7 X=1 Y=3 L=4 R=6 ZL=2 ZR=8 L3=9 R3=0",{chosen_name})>=0)launch_reg=&*chosen_game;
++        if(choose("Launch N-Gage game | + OK | + and - Exit\nA=5 B=7 X=1 Y=3 L=4 R=6 ZL=2 ZR=8 L3=9 R3=0\nRight stick UP=Edit DOWN=Clear",{chosen_name})>=0)launch_reg=&*chosen_game;
+     }else{
+         std::vector<std::string> sis_paths;
+         for(auto dir:{"homebrew","games"})for(const auto &e:fs::directory_iterator(dir)){
+@@ -355,10 +355,11 @@
+            {HidNpadButton_A,'5'},{HidNpadButton_B,'7'},{HidNpadButton_X,'1'},{HidNpadButton_Y,'3'},
+            {HidNpadButton_L,'4'},{HidNpadButton_R,'6'},{HidNpadButton_ZL,'2'},{HidNpadButton_ZR,'8'},
+            {HidNpadButton_StickL,'9'},{HidNpadButton_StickR,'0'},{HidNpadButton_Plus,epoc::std_key_enter},
+-           {HidNpadButton_StickRLeft,epoc::std_key_device_0},{HidNpadButton_StickRRight|HidNpadButton_Minus,epoc::std_key_device_1}
++           {HidNpadButton_StickRLeft,epoc::std_key_device_0},{HidNpadButton_StickRRight|HidNpadButton_Minus,epoc::std_key_device_1},
++           {HidNpadButton_StickRUp,epoc::std_key_left_shift},{HidNpadButton_StickRDown,epoc::std_key_backspace}
+        };
+        u64 previous=0;
+-       boot("startup: controls: keypad A5 B7 X1 Y3 L4 R6 ZL2 ZR8 L3=9 R3=0; + select, +/minus exit");
++       boot("startup: controls: keypad A5 B7 X1 Y3 L4 R6 ZL2 ZR8 L3=9 R3=0; right stick up=Edit down=Clear; + select, +/minus exit");
+        while(running&&appletMainLoop()){
+            eka_nx_pump_dialogs();padUpdate(&pad);const u64 held=padGetButtons(&pad);
+            const u64 exit_combo=HidNpadButton_Plus|HidNpadButton_Minus;
+--- /dev/null
++++ b/tests/test_pad_mapping.py
+@@ -0,0 +1,65 @@
++#!/usr/bin/env python3
++"""Exercise the actual frontend mapping and edge-detection expression."""
++import pathlib, re, tempfile, subprocess
++root=pathlib.Path(__file__).resolve().parent.parent
++s=(root/'upstream/src/emu/switch/main.cpp').read_text()
++table=re.search(r'constexpr struct\{u64 button;int scan;\} keys\[\]=\{(.*?)\n       \};',s,re.S).group(1)
++edge=re.search(r'for\(auto key:keys\)\{const bool was=.*?pending_input\.emplace_back\(key\.scan,now\);\}',s).group(0)
++names=list(dict.fromkeys(re.findall(r'HidNpadButton_\w+',table)))
++defines='\n'.join(f'constexpr u64 {n}=1ull<<{i};' for i,n in enumerate(names))
++test=r'''
++#include <cassert>
++#include <cstdint>
++#include <vector>
++#include <utility>
++#include "services/window/keys.h"
++using u64=uint64_t;
++namespace epoc=eka2l1::epoc;
++''' + defines + '\nconstexpr struct{u64 button;int scan;} keys[]={'+table+r'''};
++using Events=std::vector<std::pair<int,bool>>;
++Events step(u64 previous,u64 held) {
++    Events pending_input;
++''' + edge + r'''
++    return pending_input;
++}
++int main(){
++    static_assert(epoc::std_key_left_shift==0x12);
++    static_assert(epoc::std_key_backspace==0x01);
++    auto check=[](u64 mask,int expected){
++       assert((step(0,mask)==Events{{expected,true}}));
++       assert(step(mask,mask).empty());
++       assert((step(mask,0)==Events{{expected,false}}));
++    };
++    check(HidNpadButton_StickRUp,0x12);
++    check(HidNpadButton_StickRDown,0x01);
++    check(HidNpadButton_A,'5');
++    check(HidNpadButton_B,'7');
++    check(HidNpadButton_X,'1');
++    check(HidNpadButton_Y,'3');
++    check(HidNpadButton_L,'4');
++    check(HidNpadButton_R,'6');
++    check(HidNpadButton_ZL,'2');
++    check(HidNpadButton_ZR,'8');
++    check(HidNpadButton_StickL,'9');
++    check(HidNpadButton_StickR,'0');
++    check(HidNpadButton_StickRLeft,epoc::std_key_device_0);
++    check(HidNpadButton_StickRRight,epoc::std_key_device_1);
++    check(HidNpadButton_Minus,epoc::std_key_device_1);
++    check(HidNpadButton_Plus,epoc::std_key_enter);
++    check(HidNpadButton_Up,epoc::std_key_up_arrow);
++    check(HidNpadButton_Down,epoc::std_key_down_arrow);
++    check(HidNpadButton_Left,epoc::std_key_left_arrow);
++    check(HidNpadButton_Right,epoc::std_key_right_arrow);
++    auto e=step(HidNpadButton_StickRUp,HidNpadButton_StickRDown);
++    assert((e==Events{{0x12,false},{0x01,true}}));
++    auto combo=HidNpadButton_StickRUp|HidNpadButton_A;
++    assert((step(0,combo)==Events{{'5',true},{0x12,true}}));
++    assert((step(combo,0)==Events{{'5',false},{0x12,false}}));
++    assert(step(HidNpadButton_StickRRight,HidNpadButton_Minus).empty());
++}
++'''
++with tempfile.TemporaryDirectory() as d:
++    p=pathlib.Path(d); (p/'test.cpp').write_text(test)
++    subprocess.run(['g++','-std=c++17','-Wall','-Wextra','-Werror','-I'+str(root/'upstream/src/emu/services/include'),str(p/'test.cpp'),'-o',str(p/'test')],check=True)
++    subprocess.run([str(p/'test')],check=True)
++print('PASS: 20 independent button mappings, press/hold/release, edit-to-clear, simultaneous keys, prior soft-key aliases.')

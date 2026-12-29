@@ -168,7 +168,7 @@ static void present(drivers::graphics_driver *gfx,epoc::screen *scr,int &fence){
     b.draw_bitmap(scr->screen_texture,0,dest,src,vec2(0,0),0.f,aero.filter>=2?drivers::bitmap_draw_flag_use_upscale_shader:0);b.load_backup_state();fence=-100;b.present(&fence);auto list=b.retrieve_command_list();gfx->submit_command_list(list);
 }
 static int run_emulator() {
-    boot("\nNX Gage 0.0.14 startup: main entered");
+    boot("\nNX Gage 0.0.16 startup: main entered");
     consoleInit(nullptr);console_active=true;padConfigureInput(1,HidNpadStyleSet_NpadStandard);padInitializeDefault(&pad);
     boot("startup: console initialized");
     info("NX Gage starting...");
@@ -290,7 +290,7 @@ static int run_emulator() {
     if(!apps||!ws){wait_exit("Device did not boot its app/window server");sys.reset();audio.reset();consoleExit(nullptr);console_active=false;return 0;}
     apa_app_registry *launch_reg=nullptr;
     if(chosen_game){
-        if(choose("Launch N-Gage game | + OK | + and - Exit\nA=5 B=7 X=1 Y=3 L=4 R=6 ZL=2 ZR=8 L3=9 R3=0",{chosen_name})>=0)launch_reg=&*chosen_game;
+        if(choose("Launch N-Gage game | + OK | + and - Exit\nA=5 B=7 X=1 Y=3 L=4 R=6 ZL=2 ZR=8 L3=9 R3=0\nRight stick UP=Edit DOWN=Clear",{chosen_name})>=0)launch_reg=&*chosen_game;
     }else{
         std::vector<std::string> sis_paths;
         for(auto dir:{"homebrew","games"})for(const auto &e:fs::directory_iterator(dir)){
@@ -355,10 +355,11 @@ static int run_emulator() {
            {HidNpadButton_A,'5'},{HidNpadButton_B,'7'},{HidNpadButton_X,'1'},{HidNpadButton_Y,'3'},
            {HidNpadButton_L,'4'},{HidNpadButton_R,'6'},{HidNpadButton_ZL,'2'},{HidNpadButton_ZR,'8'},
            {HidNpadButton_StickL,'9'},{HidNpadButton_StickR,'0'},{HidNpadButton_Plus,epoc::std_key_enter},
-           {HidNpadButton_StickRLeft,epoc::std_key_device_0},{HidNpadButton_StickRRight|HidNpadButton_Minus,epoc::std_key_device_1}
+           {HidNpadButton_StickRLeft,epoc::std_key_device_0},{HidNpadButton_StickRRight|HidNpadButton_Minus,epoc::std_key_device_1},
+           {HidNpadButton_StickRUp,epoc::std_key_left_shift},{HidNpadButton_StickRDown,epoc::std_key_backspace}
        };
        u64 previous=0;
-       boot("startup: controls: keypad A5 B7 X1 Y3 L4 R6 ZL2 ZR8 L3=9 R3=0; + select, +/minus exit");
+       boot("startup: controls: keypad A5 B7 X1 Y3 L4 R6 ZL2 ZR8 L3=9 R3=0; right stick up=Edit down=Clear; + select, +/minus exit");
        while(running&&appletMainLoop()){
            eka_nx_pump_dialogs();padUpdate(&pad);const u64 held=padGetButtons(&pad);
            const u64 exit_combo=HidNpadButton_Plus|HidNpadButton_Minus;

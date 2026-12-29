@@ -11,6 +11,6 @@ file(GLOB NX_PATCHES "${CMAKE_CURRENT_SOURCE_DIR}/../../patch/*/group/*.map" "${
 file(COPY ${NX_PATCHES} DESTINATION "${NX_ROMFS}/patch")
 file(COPY "${CMAKE_CURRENT_SOURCE_DIR}/../../../miscs/compat/" DESTINATION "${NX_ROMFS}/compat")
 add_custom_command(TARGET EKA2L1-NX POST_BUILD
-    COMMAND ${NX_NACPTOOL_EXE} --create "NX Gage" "EKA2L1 contributors" "0.0.14" ${CMAKE_CURRENT_BINARY_DIR}/EKA2L1-NX.nacp
+    COMMAND ${NX_NACPTOOL_EXE} --create "NX Gage" "EKA2L1 contributors" "0.0.16" ${CMAKE_CURRENT_BINARY_DIR}/EKA2L1-NX.nacp
     COMMAND ${NX_ELF2NRO_EXE} $<TARGET_FILE:EKA2L1-NX> ${CMAKE_CURRENT_BINARY_DIR}/EKA2L1-NX.nro --nacp=${CMAKE_CURRENT_BINARY_DIR}/EKA2L1-NX.nacp --icon=${CMAKE_CURRENT_SOURCE_DIR}/nx_gage_icon.jpg --romfsdir=${NX_ROMFS}
     VERBATIM)
